@@ -29,7 +29,6 @@ import java.awt.Color;
 
 import com.aventura.engine.Fragment;
 import com.aventura.model.texture.Texture;
-import com.aventura.model.world.triangle.Triangle;
 import com.aventura.tools.color.ColorTools;
 import com.aventura.tools.tracing.Tracer;
 

@@ -25,8 +25,6 @@
  */
 package com.aventura.model.atmosphere;
 
-import java.awt.Color;
-
 import com.aventura.math.vector.Vector4;
 
 /**

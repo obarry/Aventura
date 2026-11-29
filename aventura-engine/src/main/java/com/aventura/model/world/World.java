@@ -31,7 +31,6 @@ import java.util.ArrayList;
 import com.aventura.math.transform.Transformation;
 import com.aventura.math.vector.Vector4;
 import com.aventura.model.atmosphere.Atmosphere;
-import com.aventura.tools.tracing.Tracer;
 
 /**
  * World is the root class for all the hierarchy of Elements containing world geometry
