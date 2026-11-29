@@ -25,8 +25,6 @@
  */
 package com.aventura.math.vector;
 
-import com.aventura.math.Constants;
-
 /**
  * Generic Geometry Tool Box
  * 

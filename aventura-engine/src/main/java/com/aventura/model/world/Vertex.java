@@ -46,11 +46,6 @@ public class Vertex {
 	
 	// Physical characteristic
 	protected Color color = null; // color of this Vertex, if null the Element's color (or World's color) is used. Lowest level priority.
-	// TODO Material
-	//protected int material; // To be defined, a specific class may be needed for a complex material representation
-
-	// Reflectivity
-	// TODO
 		
 	//
 	// Dynamic characteristics: Projection and Shading
@@ -63,11 +58,7 @@ public class Vertex {
 	// Projected Geometry
 	protected Vector4 prj_position = null; // Position of this Vertex in Homogeneous (clip) coordinates (Model to Clip projection)
 	protected Vector3 prj_normal = null; // Normal in Homogeneous (clip) coordinates - Not used - Removed 1/1/2022 - restored 11/7/2023
-	
-	// Lighting and Shading
-	//protected Color shadedCol = null; // Gouraud's shading at this Vertex, calculated at Rasterization time
-	//protected Color specularCol = null; // Gouraud's specular reflection at this Vertex, calculated at Rasterization time
-	
+		
 	/**
 	 * Duplicate a Vertex, creating new Vectors for position and normal but keeping references for texture and color
 	 * @param v the Vertex to duplicate

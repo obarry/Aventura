@@ -13,7 +13,6 @@ import com.aventura.context.RenderContext;
 import com.aventura.math.transform.Translation;
 import com.aventura.math.vector.Vector4;
 import com.aventura.model.atmosphere.Atmosphere;
-import com.aventura.model.atmosphere.Fog;
 import com.aventura.model.atmosphere.Haze;
 import com.aventura.model.atmosphere.SphericalFog;
 import com.aventura.model.camera.Camera;

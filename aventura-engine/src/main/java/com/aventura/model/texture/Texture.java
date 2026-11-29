@@ -35,8 +35,6 @@ import java.nio.charset.StandardCharsets;
 
 import javax.imageio.ImageIO;
 
-import com.aventura.tools.tracing.Tracer;
-
 /**
  * This class provides functionalites to load a texture file and then provide interpolated color using normalized coordinates
  * It is possible to load the bitmap file horizontally or vertically (just exchanging what is width and height, this is like portrait and landscape for pictures)
