@@ -37,7 +37,7 @@ import com.aventura.model.texture.Texture;
 /**
  * The textures of the gearbox, all <b>computed</b>, at the size of what they show, like those of
  * StarshipInterior: the worn paint of the casing, its machined faces, the turned steel of the shafts, the brass cage of
- * the bearings with its rollers, the floor of the workshop.
+ * the bearings and the markings of their rings, the name plate, the floor of the workshop.
  *
  * <p>Unlike the textures of StarshipInterior, which are gray and take the color of their Element, the paint carries
  * its own colors: a chip shows three layers (the blue paint, the red oxide primer under it, the bare cast iron, rusty at
@@ -57,8 +57,10 @@ public class GearboxTextures {
 	static final int MACHINED_SIZE = 256;
 	public static final float STEEL_TILE = 0.08f;
 	static final int STEEL_SIZE = 128;
-	/** The cage of a bearing: one window and its roller, repeated around the bearing. */
-	static final int CAGE_WIDTH = 64, CAGE_HEIGHT = 32;
+	/** The cage of a bearing: one window, repeated around the bearing. */
+	static final int CAGE_SIZE = 64;
+	/** The marking of the rings of the bearings: a strip, laid twice around a ring. */
+	static final int RING_MARKING_WIDTH = 768, RING_MARKING_HEIGHT = 40;
 	public static final float FLOOR_TILE = 4f;
 	static final int NAME_PLATE_WIDTH = 512, NAME_PLATE_HEIGHT = 256;
 	static final int FLOOR_SIZE = 512;
@@ -79,8 +81,10 @@ public class GearboxTextures {
 	public final Texture machined;
 	/** The turned steel of the shafts: fine circular marks of the lathe. */
 	public final Texture turnedSteel;
-	/** The face of a bearing between its rings: the brass cage and the ends of the rollers in its windows. */
+	/** The face of the cage of a bearing, between its rings: brass bars and the windows of the rollers. */
 	public final Texture cage;
+	/** The markings of the rings of the bearings, one per designation (see ringMarking()). */
+	protected final java.util.Map<String, Texture> ringMarkings = new java.util.HashMap<String, Texture>();
 	/** The floor of the workshop. */
 	public final Texture floor;
 	/** The name plate of the gearbox: engraved aluminium. */
@@ -91,12 +95,24 @@ public class GearboxTextures {
 		paint = createPaint(PAINT_SIZE, SEED).setName("worn paint (computed)");
 		machined = createMachined(MACHINED_SIZE, SEED + 1).setName("machined cast iron (computed)");
 		turnedSteel = createTurnedSteel(STEEL_SIZE, SEED + 2).setName("turned steel (computed)");
-		cage = createCage(CAGE_WIDTH, CAGE_HEIGHT).setName("bearing cage (computed)");
+		cage = createCage(CAGE_SIZE).setName("bearing cage (computed)");
 		floor = createFloor(FLOOR_SIZE, SEED + 3).setName("floor (computed)");
 		namePlate = createNamePlate(NAME_PLATE_WIDTH, NAME_PLATE_HEIGHT, SEED + 4).setName("name plate (computed)");
 		for (Texture repeated : new Texture[] { paint, machined, turnedSteel, cage, floor }) {
 			repeated.setWrapMode(Texture.WrapMode.REPEAT);
 		}
+	}
+
+	/**
+	 * The marking of the rings of a bearing of the given designation, computed once and shared by the bearings of the
+	 * same size.
+	 */
+	public Texture ringMarking(String designation) {
+		return ringMarkings.computeIfAbsent(designation, text -> {
+			Texture marking = createRingMarking(text, SEED + 5).setName("ring marking " + text + " (computed)");
+			marking.setWrapMode(Texture.WrapMode.REPEAT);
+			return marking;
+		});
 	}
 
 	// ----- Computed textures -----
@@ -221,22 +237,49 @@ public class GearboxTextures {
 	}
 
 	/**
-	 * One window of the cage of a bearing, repeated around it (Tube.withPolarEnds()): brass, with a dark window where
-	 * the end of a roller shows, steel, with the shadow of the gap around it. u goes around the bearing, v from the inner
-	 * ring (0) to the outer one (1).
+	 * One window of the cage of a bearing, repeated around it (Tube.withPolarEnds()): brass bars around a dark window.
+	 * The rollers are not in the texture: their ends are small discs of geometry in front of the windows (see
+	 * {@link Bearing}), which catch the light and turn with the cage. u goes around the bearing, v from the inner ring (0)
+	 * to the outer one (1). The texture is square, and the bearing has as many windows as its cage is high around its
+	 * middle circle: a window is square on the bearing too, not stretched.
 	 */
-	public static Texture createCage(int width, int height) {
+	public static Texture createCage(int size) {
+		Texture texture = new Texture(size, size);
+		for (int y = 0; y < size; y++) {
+			for (int x = 0; x < size; x++) {
+				float u = (x + 0.5f) / size - 0.5f, v = (y + 0.5f) / size - 0.5f; // From the center of the window
+				Color color = shade(BRASS, 0.88f + 0.15f * Noise.hash(x, y, 0, 7));
+				if (Math.abs(u) < 0.42f && Math.abs(v) < 0.44f) color = new Color(20, 18, 15); // The window, in the dark
+				else if (Math.abs(u) < 0.46f && Math.abs(v) < 0.48f) color = shade(color, 0.7f); // Its worn edge
+				texture.setColor(x, y, color);
+			}
+		}
+		return texture;
+	}
+
+	/**
+	 * The marking of the face of a ring of a bearing: turned steel (the marks of the lathe go around, along u), and its
+	 * designation engraved twice around (the Tube lays the texture twice, withPolarEnds(marking, 2)), drawn by Java2D as
+	 * the name plate. On the turning inner ring, it is what shows the ring turning. u goes around the ring, v from its
+	 * inner radius (0, the top of the letters) to its outer radius (1).
+	 */
+	public static Texture createRingMarking(String text, int seed) {
+		int width = RING_MARKING_WIDTH, height = RING_MARKING_HEIGHT;
+		BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = image.createGraphics();
+		g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+		g.setColor(Color.BLACK);
+		g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, height * 3 / 5));
+		g.drawString(text, height, height * 4 / 5);
+		g.dispose();
+
 		Texture texture = new Texture(width, height);
 		for (int y = 0; y < height; y++) {
+			float line = 0.92f + 0.1f * Noise.hash(0, y, 0, seed);
 			for (int x = 0; x < width; x++) {
-				float u = (x + 0.5f) / width - 0.5f, v = (y + 0.5f) / height - 0.5f; // From the center of the window
-				Color color = shade(BRASS, 0.9f + 0.15f * Noise.hash(x, y, 0, 7));
-				if (Math.abs(u) < 0.32f && Math.abs(v) < 0.36f) {
-					// The window, and in it the end of the roller: a steel disc, a little smaller than the window
-					float r = (float) Math.hypot(u / 0.30f, v / 0.33f);
-					color = r < 1 ? gray(0.72f - 0.25f * r * r) : new Color(18, 16, 14);
-				}
-				texture.setColor(x, y, color);
+				Color metal = gray(line * (0.97f + 0.05f * Noise.hash(x, y, 1, seed)));
+				float ink = (image.getRGB(x, y) >>> 24) / 255f;
+				texture.setColor(x, y, mix(metal, new Color(70, 70, 74), 0.8f * ink));
 			}
 		}
 		return texture;

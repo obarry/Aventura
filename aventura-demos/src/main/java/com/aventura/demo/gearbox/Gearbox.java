@@ -171,9 +171,9 @@ public class Gearbox extends Element {
 		inputAngle = angle;
 		float intermediateAngle = drivenAngle(angle, Z1, Z2);
 		float outputAngle = drivenAngle(intermediateAngle, Z3, Z4);
-		input.getShaft().setAngle(angle);
-		intermediate.getShaft().setAngle(intermediateAngle);
-		output.getShaft().setAngle(outputAngle);
+		input.setAngle(angle);
+		intermediate.setAngle(intermediateAngle);
+		output.setAngle(outputAngle);
 	}
 
 	public float getInputAngle() {

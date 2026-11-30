@@ -112,6 +112,7 @@ import com.aventura.test.TestLightingSun;
  *     gearbox_close_up.jpg    GearboxShowcase, the close-up on the first stage: the pinion driving its wheel
  *     gearbox_exploded.jpg    GearboxShowcase, the exploded view: the shaft lines lifted out of the casing
  *     gearbox_name_plate.jpg  GearboxShowcase, the name plate between the bosses, the key of the output shaft
+ *     gearbox_bearing.jpg     GearboxShowcase, a bearing of the output shaft: rings, cage, ends of the rollers
  *     gearbox_hidden_lines.jpg  GearboxShowcase, as the demo starts, in hidden lines (the Monochrome rendering)
  *
  * Run it headless, from the project root or from the aventura-demos folder (the textures are read from the
@@ -235,6 +236,10 @@ public class DocumentationImages {
 		images.put("gearbox_close_up.jpg", () -> gearbox(demo -> demo.showCloseUp(8), 0.6f, 0, RenderingType.INTERPOLATE, 1000));
 		images.put("gearbox_exploded.jpg", () -> gearbox(demo -> demo.showHelicopterAt(0), 0, 1, RenderingType.INTERPOLATE, 1000));
 		images.put("gearbox_name_plate.jpg", () -> gearbox(demo -> demo.showOrbit(-95, 18, 1.5f), 0, 0, RenderingType.INTERPOLATE, 1000));
+		images.put("gearbox_bearing.jpg", () -> gearbox(demo -> {
+			demo.setFieldOfView(30); // A view of its own, close to a bearing of the output shaft: the Camera is placed directly
+			demo.getCamera().updateCamera(new Vector4(0, -1.1f, 1, 1), new Vector4(0.3f, -0.33f, 0.66f, 1), Vector4.zAxis());
+		}, 0.4f, 0, RenderingType.INTERPOLATE, 1000));
 		images.put("gearbox_hidden_lines.jpg", () -> gearbox(demo -> demo.showHelicopterAt(0), 0, 0, RenderingType.MONOCHROME, 1000));
 		for (Map.Entry<String, Supplier<DemoScene>> scene : scenes().entrySet()) {
 			images.put(scene.getKey(), () -> scene.getValue().get().render());

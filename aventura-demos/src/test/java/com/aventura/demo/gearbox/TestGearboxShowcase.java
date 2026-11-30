@@ -103,10 +103,26 @@ public class TestGearboxShowcase {
 		System.out.println("***** Test GearboxShowcase : the gears turn with the time *****");
 		demo.setGears(0, 0);
 		demo.showHelicopterAt(0);
+		demo.antiStroboscope = false; // One step of 5 s would be slowed down
 		demo.advance(5); // 12 turns per minute: one turn in 5 s
 		assertEquals(2 * Math.PI, demo.getGearbox().getInputAngle(), 1e-3);
 		assertEquals("the output, 14.9 times slower", 2 * Math.PI / Gearbox.ratio(), demo.getGearbox().getOutput().getShaft().getAngle()
 				- Gearbox.drivenAngle(Gearbox.drivenAngle(0, Gearbox.Z1, Gearbox.Z2), Gearbox.Z3, Gearbox.Z4), 1e-3);
+		demo.antiStroboscope = true;
+		demo.setGears(0, 0);
+	}
+
+	@Test
+	public void testAntiStroboscope_atMostAQuarterOfToothPerImage() {
+		System.out.println("***** Test GearboxShowcase : no stroboscopic effect *****");
+		demo.setGears(0, 0);
+		demo.showHelicopterAt(0);
+		float tooth = 2 * (float) Math.PI / Gearbox.Z1;
+		demo.advance(1f / 60); // 12 turns per minute at 60 images per second: 0.067 of a tooth, not slowed
+		assertEquals(12, demo.actualSpeed, 1e-3);
+		demo.advance(0.5f); // 2 images per second: a whole turn would be 6 teeth: slowed to a quarter of a tooth
+		assertEquals(1f / 60 * 12 / 60 * 2 * Math.PI + GearboxShowcase.MAX_TOOTH_PER_IMAGE * tooth, demo.getGearbox().getInputAngle(), 1e-4);
+		assertTrue(demo.actualSpeed < 12);
 		demo.setGears(0, 0);
 	}
 

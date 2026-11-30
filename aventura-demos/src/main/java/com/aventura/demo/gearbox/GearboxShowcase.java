@@ -120,8 +120,9 @@ import com.aventura.view.SwingView;
  * <ul>
  * <li>Camera: the camera, reset, the field of view, and the statistics (key I), with the rendering times of the last lap
  *     of the helicopter.</li>
- * <li>Gears: turn or stop (Space), the speed of the input shaft, the direction, and the exploded view (key X), which
- *     lifts the shafts out of the casing.</li>
+ * <li>Gears: turn or stop (Space), the speed of the input shaft, the direction, the protection against the
+ *     stroboscopic effect (see advanceGears()), and the exploded view (key X), which lifts the shafts out of the
+ *     casing.</li>
  * <li>Rendering: the rendering type; the hidden lines of a technical drawing are the Monochrome one.</li>
  * <li>Effects: textures, mipmapping, specular highlights, shadows, soft shadows, rim light, haze.</li>
  * </ul>
@@ -154,7 +155,20 @@ public class GearboxShowcase {
 	static final Color RIM_COLOR = new Color(200, 216, 255);
 	static final float AMBIENT_INTENSITY = 0.32f;
 	static final Color AMBIENT_COLOR = new Color(196, 204, 220);
-	static final int KEY_SHADOW_MAP_SIZE = 2048, RIM_SHADOW_MAP_SIZE = 1024;
+	/**
+	 * The sizes of the shadow maps. They are drawn again at each image while the gears turn: their cost is paid at every
+	 * image, unlike in the other demos, where the maps are kept. 1024 pixels over the stage (2.4 m of floor, see
+	 * STAGE_FLOOR_HALF_SIZE) give texels of about 2.3 mm, enough for the shadows of the teeth; 2048 pixels over 3.6 m
+	 * cost 25 ms more per image (see GEARBOX.md, Performance). The rim light, from behind, hardly shows its shadows: its
+	 * map is the smallest that does not alias.
+	 */
+	static final int KEY_SHADOW_MAP_SIZE = 1024, RIM_SHADOW_MAP_SIZE = 512;
+	/**
+	 * Half the size of the floor in the stage, the part of the World the shadow maps cover: the gearbox and its shadows on
+	 * the floor (they go up to about 1 m from the center, with the key light at 52 degrees). The smaller, the finer the
+	 * texels of the maps.
+	 */
+	static final float STAGE_FLOOR_HALF_SIZE = 1.2f;
 
 	/** The view plane, its width at IMAGE_WIDTH pixels, and the far plane (see StarshipInterior.setFieldOfView()). */
 	static final float VIEW_WIDTH = 0.1f;
@@ -194,6 +208,11 @@ public class GearboxShowcase {
 	/** Speeds of the input shaft offered by the Gears menu, in turns per minute, and the default one. */
 	static final float[] SPEEDS = { 3, 6, 12, 24, 48 };
 	static final float DEFAULT_SPEED = 12;
+	/**
+	 * Against the stroboscopic effect: the teeth of the fastest gear (pinion 1) move by at most this fraction of a tooth
+	 * per image (see advanceGears()).
+	 */
+	static final float MAX_TOOTH_PER_IMAGE = 0.25f;
 
 	/** The exploded view comes apart or back together in this time. */
 	static final float EXPLOSION_SECONDS = 3f;
@@ -251,6 +270,9 @@ public class GearboxShowcase {
 	boolean turning = true;
 	float speed = DEFAULT_SPEED;
 	int direction = 1;
+	/** The gears slowed down to the frame rate, against the stroboscopic effect, and the speed they really had. */
+	boolean antiStroboscope = true;
+	float actualSpeed = DEFAULT_SPEED;
 	/** The exploded view: where it is (0 assembled, 1 apart) and where it goes. */
 	float explosion = 0, explosionTarget = 0;
 
@@ -330,7 +352,7 @@ public class GearboxShowcase {
 		stage = new Element("stage");
 		stage.addElement(gearbox);
 		// The floor under the gearbox and around it, in the stage, then the rest of the floor around the stage
-		float inner = 1.8f, outer = FLOOR_HALF_SIZE;
+		float inner = STAGE_FLOOR_HALF_SIZE, outer = FLOOR_HALF_SIZE;
 		stage.addElement(floor(-inner, -inner, inner, inner));
 		world.addElement(stage);
 		world.addElement(floor(-outer, -outer, outer, -inner));
@@ -359,9 +381,12 @@ public class GearboxShowcase {
 	 * <ul>
 	 * <li>the key light, a DirectionalLight from the front left and above, warm, the main light and the main shadows. Its
 	 *     shadow map covers the stage only (setShadowingElement()): the gearbox and the floor around it, not the whole
-	 *     floor, which would spread its pixels over 60 m;</li>
+	 *     floor, which would spread its pixels over 60 m. The tighter the stage, the smaller the map can be for the same
+	 *     sharpness: this matters here, where the map is drawn again at each image while the gears turn;</li>
 	 * <li>the rim light, from behind and lower, cool and weaker: it lights the edges that the camera sees from the front,
-	 *     the tips of the teeth, the top of the casing, and separates the gearbox from the background;</li>
+	 *     the tips of the teeth, the top of the casing, and separates the gearbox from the background. Like every
+	 *     DirectionalLight it casts shadows, which it hardly needs: the engine has no switch to turn them off yet (backlog
+	 *     §3, castShadows), so its map is small;</li>
 	 * <li>an ambient light, which keeps the shadows from going black.</li>
 	 * </ul>
 	 * The shadow casters are declared static: the maps are kept from one image to the next, and drawn again only when the
@@ -508,7 +533,8 @@ public class GearboxShowcase {
 	private String extraStatistics() {
 		StringBuilder text = new StringBuilder();
 		text.append(String.format(Locale.ROOT, "GEARS: ratio %.2f, input %.0f turns per minute, output %.2f%s%n", Gearbox.ratio(), speed,
-				speed / Gearbox.ratio(), turning ? "" : " (stopped)"));
+				speed / Gearbox.ratio(), !turning ? " (stopped)"
+						: actualSpeed < speed - 0.05f ? String.format(Locale.ROOT, " (slowed to %.1f against the stroboscopic effect)", actualSpeed) : ""));
 		if (lastLapReport != null) text.append("\n").append(lastLapReport);
 		return text.toString();
 	}
@@ -592,7 +618,10 @@ public class GearboxShowcase {
 		lastRenderNanos = System.nanoTime() - start;
 		if (frame == null) return; // Without a window (tests)
 		long millis = Math.round(lastRenderNanos / 1e6);
-		String gears = turning ? String.format(Locale.ROOT, "%.0f / %.2f turns per minute", speed, speed / Gearbox.ratio()) : "gears stopped";
+		String gears = !turning ? "gears stopped"
+				: actualSpeed < speed - 0.05f
+						? String.format(Locale.ROOT, "%.1f / %.2f turns per minute (%.0f asked: slowed to the image rate)", actualSpeed, actualSpeed / Gearbox.ratio(), speed)
+						: String.format(Locale.ROOT, "%.0f / %.2f turns per minute", speed, speed / Gearbox.ratio());
 		String title = String.format(Locale.ROOT, "%s - %s, %.0f° - %s - %d ms per image (%.1f per second)", TITLE, cameraMode.label, fieldOfView,
 				gears, millis, 1e9 / Math.max(lastRenderNanos, 1));
 		if (cameraMode == CameraMode.HELICOPTER && lapCount > 0) {
@@ -673,6 +702,9 @@ public class GearboxShowcase {
 			menu.add(item);
 		}
 		addMenuItem(menu, "Reverse", KeyStroke.getKeyStroke(KeyEvent.VK_V, 0), () -> direction = -direction);
+		JCheckBoxMenuItem strobeItem = new JCheckBoxMenuItem("No stroboscopic effect (slow down to the image rate)", antiStroboscope);
+		strobeItem.addActionListener(e -> antiStroboscope = strobeItem.isSelected());
+		menu.add(strobeItem);
 		menu.addSeparator();
 		addMenuItem(menu, "Exploded view / assembled", KeyStroke.getKeyStroke(KeyEvent.VK_X, 0), this::toggleExplosion);
 		return menu;
@@ -782,11 +814,26 @@ public class GearboxShowcase {
 	 * Moves the gears on by the given time: the input shaft turns by its speed times the time (2 pi per turn), the others
 	 * follow (Gearbox.setInputAngle()); the exploded view goes towards its target, eased so that it starts and stops
 	 * slowly. The shadow maps are drawn again if anything moved.
+	 *
+	 * <p><b>The stroboscopic effect.</b> An animation shows the gears at instants, a few times per second, as a
+	 * stroboscope does. The teeth all look alike: from one image to the next, the eye matches each tooth with the nearest
+	 * tooth of the next image, which is not necessarily the same one. If a tooth moves by less than half a tooth between
+	 * two images, the nearest is the same tooth and the gear is seen turning the right way; by more than half a tooth, the
+	 * nearest is the tooth behind it, and the gear seems to turn backwards; by exactly one tooth, it seems to stand still
+	 * (the "wagon wheel" of the westerns, and the theorem of Nyquist and Shannon: a pattern must be sampled at least twice
+	 * per period). The fastest pattern is the teeth of pinion 1: at 24 turns per minute and 15 images per second, they
+	 * move by half a tooth per image, and the illusion begins. With antiStroboscope on (the Gears menu), the gears are
+	 * slowed down when the images come too slowly: at most MAX_TOOTH_PER_IMAGE of a tooth per image, a margin under the
+	 * half, as the rate of the images varies. The title shows the speed they really have.
 	 */
 	void advanceGears(float seconds) {
 		boolean moved = false;
 		if (turning) {
-			float angle = gearbox.getInputAngle() + direction * speed / 60f * 2 * (float) Math.PI * seconds;
+			float step = direction * speed / 60f * 2 * (float) Math.PI * seconds;
+			float maxStep = MAX_TOOTH_PER_IMAGE * 2 * (float) Math.PI / Gearbox.Z1;
+			if (antiStroboscope && Math.abs(step) > maxStep) step = Math.signum(step) * maxStep;
+			actualSpeed = seconds > 0 ? Math.abs(step) / seconds * 60 / (2 * (float) Math.PI) : speed;
+			float angle = gearbox.getInputAngle() + step;
 			gearbox.setInputAngle(angle % (2 * (float) Math.PI * Gearbox.Z2 * Gearbox.Z4)); // A whole number of turns of every shaft
 			moved = true;
 		}

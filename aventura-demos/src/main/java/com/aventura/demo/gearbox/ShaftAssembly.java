@@ -35,7 +35,7 @@ import com.aventura.math.vector.Vector4;
 import com.aventura.model.world.Element;
 
 /**
- * A shaft line in the casing: the turning {@link Shaft} and its two {@link Bearing}s, which do not turn. The shaft and
+ * A shaft line in the casing: the turning {@link Shaft} and its two {@link Bearing}s, whose inner rings turn with it. The shaft and
  * the bearings are built along Z; the assembly lays them along Y, the axis of all the shafts of the gearbox, at their
  * place in the casing. Its Transformation is composed of three steps (S then R then T, see DESIGN.md):
  * <ol>
@@ -70,8 +70,18 @@ public class ShaftAssembly extends Element {
 	/** Adds a bearing centered at z along the shaft (y in the gearbox). */
 	public ShaftAssembly bearing(Bearing bearing, float z) {
 		bearings.add(bearing.at(z));
+		bearing.setShaftAngle(shaft.getAngle());
 		addElement(bearing);
 		return this;
+	}
+
+	/**
+	 * Turns the shaft to the given angle, and with it the inner rings and the cages of its bearings, each at its own
+	 * speed (see Bearing).
+	 */
+	public void setAngle(float angle) {
+		shaft.setAngle(angle);
+		for (Bearing bearing : bearings) bearing.setShaftAngle(angle);
 	}
 
 	/** Moves the assembly by the given offset from its place, for the exploded view (0 to put it back). */

@@ -1254,3 +1254,46 @@ les checksums de `PerfBench` (images identiques), et mesurée avec P0 :
 | MT7 | Effacement des buffers par bandes | À faire si P0 montre un enjeu |
 | MT8 | Plusieurs shadow maps en même temps | À faire après D4 |
 | V2 | Thread de rendu dans les démos (modèle B) | À faire, avec le composant Swing du BACKLOG |
+
+### 12.4 Mise à jour du 30 novembre 2026 : des ombres redessinées à chaque image
+
+La nouvelle démo `GearboxShowcase` (voir [GEARBOX.md](GEARBOX.md#11-performance)) est la première scène dont les
+objets qui portent ombre bougent à chaque image : ses engrenages tournent, donc ses deux shadow maps (lumières
+directionnelles principale et de contre-jour) sont redessinées à chaque image (`invalidateShadowMap()`), là où
+`TempleRuins` et `StarshipInterior` gardent les leurs (R9). Elle montre un cas que cette section n'avait pas rencontré :
+**`SHADOWS` aussi gros que `MAIN_PASS`**. Sur le portable d'Olivier, première version de la démo (32 352 triangles,
+maps de 2048 et 1024 pixels, 1000 × 562 pixels) :
+
+```
+Frame 72.7 ms (SETUP 2.4, SHADOWS 31.4, GEOMETRY 6.2, MAIN_PASS 31.2, OVERLAYS 1.4, PRESENT 0.1)
+```
+
+Mesuré dans l'espace de travail cloud (2 processeurs), six images du vol, engrenages en mouvement :
+
+| Shadow maps | `SHADOWS` | `MAIN_PASS` | Image |
+|---|---|---|---|
+| Principale 2048, contre-jour 1024 | 74 à 77 ms | 170 ms | 261 ms |
+| Principale 1024, contre-jour 512, élément d'ombrage resserré (la démo aujourd'hui) | 49,5 ms | 155 à 175 ms | 220 à 245 ms |
+| Idem, contre-jour éteint (`setEnabled(false)`) | 29 ms | 130 à 140 ms | 175 à 185 ms |
+| Engrenages arrêtés (maps conservées) | 1 à 2 ms | 145 à 175 ms | 157 à 196 ms |
+
+**Ce que cela montre.** La taille des maps est la plus petite part : les diviser par deux a économisé un tiers de
+`SHADOWS`. Ce qui reste est un **coût fixe par lumière d'environ 20 ms** dans l'espace de travail, le même pour une map
+de 512 pixels que pour une de 1024 : l'étape géométrie de la passe d'ombre (`prepareShadowMapElement()` : tous les
+sommets transformés dans l'espace de la lumière, par le seul thread de rendu) et la préparation de **chaque** triangle
+pour la rastérisation : la passe d'ombre n'élimine aucune face, là où la passe principale (`GEOMETRY`, 6 ms pour les
+mêmes triangles) élimine celles tournées à l'opposé de la caméra, environ la moitié. Avec deux lumières, `SHADOWS` est
+aux deux tiers séquentiel.
+
+**Priorités relevées** par ce cas, dans l'ordre gain sur effort :
+
+| Id | Proposition | Gain sur `GearboxShowcase` | Effort | Où |
+|---|---|---|---|---|
+| N8 (nouveau) | **Un interrupteur `castShadows` par lumière** (BACKLOG §3) : une lumière qui éclaire sans porter d'ombre, sans map, sans lecture | Le contre-jour : -20 ms, -40 % de `SHADOWS` | S | `features`, avec les matériaux de la démo |
+| R9 | **Élimination des faces dans la passe d'ombre** : pour un Element fermé, seulement les faces tournées vers la lumière (ou à l'opposé, ce qui réduit aussi l'acné) | Environ la moitié des triangles de chaque map, pour la préparation et la rastérisation | S à M | `perf-multithreading` |
+| MT5 | **Étape géométrie des shadow maps en parallèle** (§12.2) : sa condition (« P0 montre la géométrie de `SHADOWS` au-dessus d'environ 10 % de l'image ») est **remplie** par cette scène : environ 40 ms des 50 ms de `SHADOWS` dans l'espace de travail | Le coût fixe divisé par le nombre de cœurs | M (après MT4) | `perf-multithreading` |
+
+`GearboxShowcase` rejoint `TempleRuins` comme scène de référence de P0 : `TempleRuins` pour la géométrie de la passe
+principale, `GearboxShowcase` pour la géométrie des passes d'ombre (son monde se construit sans fenêtre, voir
+`TestGearboxShowcase`). Dans la feuille de route du §12.3, R9 (élimination des faces) se fait avec l'étape 1 (R1,
+élimination, même règle : supprimer le travail avant de le partager), et MT5 reste à l'étape 2, désormais justifiée.

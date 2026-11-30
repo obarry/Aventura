@@ -188,6 +188,21 @@ with its unit tests and a visual test program, then the demo updated to use them
   light, reuse of the buffers, timing before and after on UrbanScape) is not handled here: it belongs to the
   performance audit, see [PERFORMANCE_AUDIT.md](PERFORMANCE_AUDIT.md) (§R9, R10). A point light costs up to six
   shadow passes per frame, and a soft shadow filter more texel reads per pixel.
+- **Priority raised (November 30, 2026) by the `GearboxShowcase` demo**: the first scene whose shadow casters move at
+  every image (the gears), so that its maps are drawn again at every image. On Olivier's laptop the shadow pass took as
+  long as the main pass (`SHADOWS 31.4 ms` of a frame of 72.7 ms), for a scene smaller than TempleRuins. Halving the
+  maps (key 1024, rim 512, see [GEARBOX.md §11](GEARBOX.md#11-performance)) removed a third of it; what remains, about
+  20 ms per light in the workspace whatever the size of the map, is the geometry of the shadow pass (transformation
+  of every vertex in the rendering thread alone, setup of every triangle, none culled). In order of effort:
+  1. **A `castShadows` switch per light** (`ShadowingLight.setCastShadows(boolean)`, on by default): a light that lights
+     and casts no shadow, no map, no shadow lookup. The rim light of the gearbox, the fill lights of a studio, the
+     small point lights of `StarshipInterior`. -40% of the shadow pass of the gearbox. **Effort** small: to be done with
+     the materials of §2c, on `features`.
+  2. **Culling of the faces in the shadow pass** (audit R9): for a closed Element, only the faces turned towards the
+     light (or away from it, which also reduces the acne): about half of the triangles. **Effort** small to medium, on
+     `perf-multithreading`.
+  3. **The geometry of the shadow maps in parallel** (audit MT5, after MT4): the fixed cost divided by the number of
+     cores. `GearboxShowcase` becomes the reference scene to measure it (audit §12.4).
 
 ## 3b. Visible lights
 
