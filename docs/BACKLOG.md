@@ -123,6 +123,28 @@ Then **update `StarshipInterior`**: `WallMarking` draws only the letters (with a
 the sections no longer need steps for their decals, and the arrows and signs listed in the ideas of
 STARSHIP_INTERIOR.md become cheap. A visual test program and a pixel test (a layer over a plain texture) go with it.
 
+## 2c. Materials for metal
+
+Asked for by the `GearboxShowcase` demo (see [GEARBOX.md §9](GEARBOX.md#9-features-that-could-be-added)), whose
+first version uses the engine as it is: polished steel lit by Phong highlights alone looks like gray plastic, and a
+worn casing cannot be matte where it is painted and shiny where it is chipped. Three features, in this order, each
+with its unit tests and a visual test program, then the demo updated to use them (and the other demos where they help):
+
+- **B. Specular map.** The strength of the highlight per texel, a `SurfaceMap` laid with the texture coordinates of the
+  triangle (like the emission map): `Element.setSpecularMap()`. The hook exists: `Material.specularColorAt(Fragment)`
+  receives the fragment. A gray map scales the specular color (and optionally the exponent: a "gloss" channel). One
+  texture read per pixel, only on the Elements that have a map. Uses: the chips of the paint, the machined faces of a
+  casting, the plates of `StarshipInterior` (rivets and seams), the wet stones of `TempleRuins`.
+- **A. Reflection map (environment mapping).** Blinn and Newell, 1976: the reflected direction of the eye,
+  r = 2 (n.v) n - v, read in a map of the surroundings, an equirectangular image (longitude, latitude) for a start (a
+  cube map later). `Element.setReflectionMap(map, reflectivity)`: the color read is added in proportion of the
+  reflectivity, tinted by the specular color (metals tint their reflections). The map of a studio (soft boxes, a
+  gradient) can be computed, without a photograph. Mipmapping by the derivatives of r, or a blurred map for rough
+  metals. One texture read per pixel, only on the reflective Elements; `INTERPOLATE` only (a normal per pixel).
+- **C. Fresnel term.** Schlick's approximation, F = F0 + (1 - F0)(1 - n.v)^5: the reflections and highlights get stronger
+  at grazing angles, and the silhouettes of the wheels and the shafts stand out. A few multiplications per pixel, with
+  A.
+
 ## 3. Shadows
 
 - **Done (October 2026): spot and point light shadows.** A `SpotLight` has one perspective (frustum)
@@ -262,6 +284,14 @@ Follow-ups identified while doing it:
   Edges on faces seen at a grazing angle may look dashed.
 - The overlay lines of `FLAT` and `INTERPOLATE` (`setRenderingLines(true)`) are still drawn without
   depth test, as before: they could use the depth-tested edges too.
+  Asked for by the `GearboxShowcase` demo (**D**, after the materials of §2c): the edges of the triangles over the
+  shading, depth-tested, for the look of a CAD rendering. The edges of `MONOCHROME` already are: the same pass over
+  `FLAT` and `INTERPOLATE`, with a color and an option to draw only the sharp edges (the angle between the normals
+  of the two triangles above a threshold) rather than every triangle.
+- **E. Background gradient** (asked for by `GearboxShowcase`, after §2c): the `World` background is one color. A
+  vertical gradient (two or three colors, by the direction of the view through each pixel, so that it moves with the
+  camera like a sky) would give the studio backdrop of a product shot, and a sky to the outdoor demos. Only the empty
+  pixels are concerned; the haze must take the color of the gradient behind it, not the flat background.
 
 ## 5b. Atmospheric perspective (distance fog)
 
