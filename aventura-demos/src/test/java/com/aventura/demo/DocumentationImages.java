@@ -17,6 +17,8 @@ import com.aventura.context.PerspectiveContext;
 import com.aventura.context.RenderContext;
 import com.aventura.cookbook.AtmosphereCookbook;
 import com.aventura.cookbook.CookbookGallery;
+import com.aventura.context.RenderContext.RenderingType;
+import com.aventura.demo.gearbox.GearboxShowcase;
 import com.aventura.demo.ship.StarshipInterior;
 import com.aventura.demo.temple.TempleRuins;
 import com.aventura.math.transform.Transformation;
@@ -105,6 +107,12 @@ import com.aventura.test.TestLightingSun;
  *     starship_screens.jpg    StarshipInterior, the screens of the control room glowing in the half light
  *     starship_markings.jpg   StarshipInterior, a code painted on the wall of the south corridor, cabinets further on
  *     starship_plan.jpg       StarshipInterior, the plan view: the whole ship from above, through the ceilings, all its lights on
+ *     gearbox.jpg             GearboxShowcase, the gearbox seen from the helicopter, as the demo starts
+ *     gearbox_side.jpg        GearboxShowcase, the helicopter low along the long side: the bearings, the wheels behind
+ *     gearbox_close_up.jpg    GearboxShowcase, the close-up on the first stage: the pinion driving its wheel
+ *     gearbox_exploded.jpg    GearboxShowcase, the exploded view: the shaft lines lifted out of the casing
+ *     gearbox_name_plate.jpg  GearboxShowcase, the name plate between the bosses, the key of the output shaft
+ *     gearbox_hidden_lines.jpg  GearboxShowcase, as the demo starts, in hidden lines (the Monochrome rendering)
  *
  * Run it headless, from the project root or from the aventura-demos folder (the textures are read from the
  * classpath, see DemoTextures):
@@ -221,6 +229,13 @@ public class DocumentationImages {
 		images.put("starship_screens.jpg", () -> starship(demo -> demo.showWalk(0, 2.4f, -25, -8), 1000));
 		images.put("starship_markings.jpg", () -> starship(demo -> demo.showWalk(2.4f, -12.4f, -12, 2), 1000));
 		images.put("starship_plan.jpg", () -> starship(StarshipInterior::showPlan, 1000));
+		// The images of GearboxShowcase: its cameras, with the gears turned to a given angle (and apart, for the exploded view)
+		images.put("gearbox.jpg", () -> gearbox(demo -> demo.showHelicopterAt(0), 0, 0, RenderingType.INTERPOLATE, 1000));
+		images.put("gearbox_side.jpg", () -> gearbox(demo -> demo.showHelicopterAt(30), 0.8f, 0, RenderingType.INTERPOLATE, 1000));
+		images.put("gearbox_close_up.jpg", () -> gearbox(demo -> demo.showCloseUp(8), 0.6f, 0, RenderingType.INTERPOLATE, 1000));
+		images.put("gearbox_exploded.jpg", () -> gearbox(demo -> demo.showHelicopterAt(0), 0, 1, RenderingType.INTERPOLATE, 1000));
+		images.put("gearbox_name_plate.jpg", () -> gearbox(demo -> demo.showOrbit(-95, 18, 1.5f), 0, 0, RenderingType.INTERPOLATE, 1000));
+		images.put("gearbox_hidden_lines.jpg", () -> gearbox(demo -> demo.showHelicopterAt(0), 0, 0, RenderingType.MONOCHROME, 1000));
 		for (Map.Entry<String, Supplier<DemoScene>> scene : scenes().entrySet()) {
 			images.put(scene.getKey(), () -> scene.getValue().get().render());
 		}
@@ -514,6 +529,32 @@ public class DocumentationImages {
 		starshipDemo.renderImage();
 		BufferedImage image = view.getImageView();
 		starshipDemo.setNorthDoorOpening(0);
+		return image;
+	}
+
+	/** The GearboxShowcase demo, whose scene is created once for all its images. */
+	private static GearboxShowcase gearboxDemo;
+
+	/**
+	 * An image of the GearboxShowcase demo: the gears turned to the given angle of the input shaft and taken apart by the
+	 * given fraction, the camera placed by the given action, in the given rendering type. The field of view, the gears
+	 * and the rendering type are put back afterwards.
+	 */
+	static synchronized BufferedImage gearbox(Consumer<GearboxShowcase> camera, float inputAngle, float explosion, RenderingType type, int width) {
+		if (gearboxDemo == null) {
+			gearboxDemo = new GearboxShowcase();
+			gearboxDemo.createScene();
+		}
+		ImageView view = new ImageView(GearboxShowcase.createPerspectiveContext(width));
+		gearboxDemo.setView(view);
+		gearboxDemo.setGears(inputAngle, explosion);
+		gearboxDemo.getRenderContext().setRenderingType(type);
+		camera.accept(gearboxDemo);
+		gearboxDemo.renderImage();
+		BufferedImage image = view.getImageView();
+		gearboxDemo.getRenderContext().setRenderingType(RenderingType.INTERPOLATE);
+		gearboxDemo.setFieldOfView(GearboxShowcase.DEFAULT_FIELD_OF_VIEW);
+		gearboxDemo.setGears(0, 0);
 		return image;
 	}
 

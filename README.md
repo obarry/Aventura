@@ -513,7 +513,7 @@ The engine can also print the timing of each image in the console (`Tracer.stats
 
 ## Demos
 
-All demos live in `com.aventura.demo` (`TempleRuins` and `StarshipInterior`, made of several classes, in their own packages `com.aventura.demo.temple` and `com.aventura.demo.ship`). The classes shared by the demos are in `com.aventura.demo` too: `StatisticsWindow`, `FrameTimeStatistics`, `LightBudget`, `Noise`, `FlightPath`, `DemoTextures`.
+All demos live in `com.aventura.demo` (`TempleRuins`, `StarshipInterior` and `GearboxShowcase`, made of several classes, in their own packages `com.aventura.demo.temple`, `com.aventura.demo.ship` and `com.aventura.demo.gearbox`). The classes shared by the demos are in `com.aventura.demo` too: `StatisticsWindow`, `FrameTimeStatistics`, `LightBudget`, `Noise`, `FlightPath`, `DemoTextures`.
 
 | Demo | What it shows | Interaction |
 | --- | --- | --- |
@@ -541,6 +541,17 @@ All demos live in `com.aventura.demo` (`TempleRuins` and `StarshipInterior`, mad
 </p>
 
 *The `StarshipInterior` demo: a curved corridor, and the consoles of the control room. [StarshipInterior — The Making of a Demo](docs/STARSHIP_INTERIOR.md) tells how it was built: the plan, the shape swept along the corridors, the light budget, the visit, its limitations and its performance.*
+
+| Demo | What it shows | Interaction |
+| --- | --- | --- |
+| `GearboxShowcase` | A two stage helical gear reducer, its upper casing taken off, its gears turning slowly: a product shot about materials and movement. New shapes written from scratch with exact normals: involute helical gears (`HelicalGear`, whose teeth fit into each other at every moment, checked by a test), wheels with a web pierced with holes, walls with half bores (`Slab`), tubes; three shafts turning in the ratio of their teeth (14.92), each a Rotation inside the Transformations of its shaft line; computed textures that carry their colors (worn blue paint with its primer and cast iron under the chips, machined faces, turned steel, the cage and rollers of the bearings, a name plate drawn with Java2D); a studio light (key and rim lights with their shadows, kept while only the camera moves); a floor that fades into the background through the haze; an exploded view | Helicopter (`H`: one lap in 72 s, going up and down, closer and farther), orbit (`O`, or drag the mouse and the wheel at any time) and close-up on the first stage (`C`); `Space` turns or stops the gears, `V` reverses them, `X` takes the gearbox apart and puts it back together; `Gears` menu: the speed of the input shaft (3 to 48 turns per minute); field of view presets in the `Camera` menu, `+` / `-`; `Rendering` menu (hidden lines with `Monochrome`) and `Effects` menu (rim light, shadows, haze...); `Camera` / `Statistics` (`I`), with the times of the last lap of the helicopter |
+
+<p align="center">
+  <img src="docs/images/gearbox.jpg" alt="GearboxShowcase: the reducer seen from the helicopter" width="400">
+  <img src="docs/images/gearbox_close_up.jpg" alt="GearboxShowcase: the pinion driving its wheel" width="400">
+</p>
+
+*The `GearboxShowcase` demo: the reducer seen from the helicopter, and the pinion of the first stage driving its wheel. [Gearbox — The Making of a Demo](docs/GEARBOX.md) tells how it was built: the involute and the helix, how the teeth fit, the shapes and their normals, the materials, the exploded view, its limitations and its performance.*
 
 The `aventura-demos/src/test/java/com/aventura/test` folder holds about eighty additional visual test programs (textured shapes, meshes, lighting, shadow maps, rasterizer experiments...). Each has a `main()` and can be launched with `-Dexec.mainClass=com.aventura.test.<Name>` as shown above. The lighting ones are meant to be checked by eye: `TestLighting1` and `TestLighting2` (point lights), `TestLightingSpot1` (soft and sharp spot cones), `TestLightingSpot2` (a moving spot with a changing cone), `TestLightingSpot2Shadows` and `TestLightingSpot3Shadows` (a moving spot light with its shadows), `TestLightingPoint1Shadows` (a point light orbiting in a room, with its cube-map shadows) `TestLightingSoftShadows` (hard then soft shadows of a moving spot light with a coarse map) and `TestLightingMixedShadows` (every kind of light with shadows enabled, to spot regressions in the shadows), `TestLightingGlow` (a lamp with a visible halo, hidden behind the objects) and `TestLightingSun` (a street where the camera turns to bring the sun behind the buildings), `TestAtmosphere` (an avenue whose buildings fade into the sky with the distance) and `TestFog` (the same avenue with banks of fog that the camera crosses). `TestRenderingModes` shows the same scene in every rendering mode, one image per press on Return in the console (the mode is printed there).
 
@@ -592,7 +603,8 @@ Aventura/
 │   ├── src/main/java/com/aventura/   context, engine, math, model, tools, view
 │   └── src/test/java/com/aventura/   JUnit tests
 ├── aventura-demos/                the demos (depends on the engine)
-│   ├── src/main/java/com/aventura/demo/      demo applications (temple/: TempleRuins, ship/: StarshipInterior)
+│   ├── src/main/java/com/aventura/demo/      demo applications (temple/: TempleRuins, ship/: StarshipInterior,
+│   │                                         gearbox/: GearboxShowcase)
 │   ├── src/main/resources/texture/           the textures of the demos
 │   └── src/test/java/com/aventura/           tests of the demos, cookbook examples (cookbook/),
 │                                             visual test programs (test/), SceneViewer, PerfBench,

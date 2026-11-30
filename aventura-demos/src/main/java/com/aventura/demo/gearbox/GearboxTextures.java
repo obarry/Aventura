@@ -1,0 +1,306 @@
+/*
+ * ------------------------------------------------------------------------------
+ * MIT License
+ *
+ * Copyright (c) 2016-2026 Olivier BARRY
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ * ------------------------------------------------------------------------------
+ */
+package com.aventura.demo.gearbox;
+
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+
+import com.aventura.demo.Noise;
+import com.aventura.model.texture.Texture;
+
+/**
+ * The textures of the gearbox, all <b>computed</b>, at the size of what they show, like those of
+ * StarshipInterior: the worn paint of the casing, its machined faces, the turned steel of the shafts, the brass cage of
+ * the bearings with its rollers, the floor of the workshop.
+ *
+ * <p>Unlike the textures of StarshipInterior, which are gray and take the color of their Element, the paint carries
+ * its own colors: a chip shows three layers (the blue paint, the red oxide primer under it, the bare cast iron, rusty at
+ * the bottom of the chip), which a single color could not tint. The Elements that wear it are white.
+ *
+ * <p>All the textures repeat without a seam (REPEAT mode): their noises are periodic over the texture (read on a
+ * torus, see {@link #periodicNoise}).
+ *
+ * @since Nov 2026
+ */
+public class GearboxTextures {
+
+	/** Size of the tile covered by the paint and the machined faces, in meters, and the size of their textures. */
+	public static final float PAINT_TILE = 0.5f;
+	static final int PAINT_SIZE = 512;   // 1 mm per pixel
+	public static final float MACHINED_TILE = 0.25f;
+	static final int MACHINED_SIZE = 256;
+	public static final float STEEL_TILE = 0.08f;
+	static final int STEEL_SIZE = 128;
+	/** The cage of a bearing: one window and its roller, repeated around the bearing. */
+	static final int CAGE_WIDTH = 64, CAGE_HEIGHT = 32;
+	public static final float FLOOR_TILE = 4f;
+	static final int NAME_PLATE_WIDTH = 512, NAME_PLATE_HEIGHT = 256;
+	static final int FLOOR_SIZE = 512;
+
+	/** An industrial blue, close to RAL 5010 "gentian blue", a little faded. */
+	public static final Color PAINT_BLUE = new Color(28, 84, 128);
+	static final Color PRIMER = new Color(142, 58, 42);         // Red oxide primer
+	static final Color CAST_IRON = new Color(104, 104, 100);
+	static final Color RUST = new Color(122, 66, 36);
+	static final Color OIL = new Color(26, 22, 16);
+	static final Color BRASS = new Color(196, 152, 72);
+
+	static final int SEED = 23;
+
+	/** The paint of the casing: blue, chipped, scratched, stained by oil. */
+	public final Texture paint;
+	/** The machined faces of the casing: the joint plane, the faces of the bosses. */
+	public final Texture machined;
+	/** The turned steel of the shafts: fine circular marks of the lathe. */
+	public final Texture turnedSteel;
+	/** The face of a bearing between its rings: the brass cage and the ends of the rollers in its windows. */
+	public final Texture cage;
+	/** The floor of the workshop. */
+	public final Texture floor;
+	/** The name plate of the gearbox: engraved aluminium. */
+	public final Texture namePlate;
+
+	/** Computes the textures, and loads the photograph. */
+	public GearboxTextures() {
+		paint = createPaint(PAINT_SIZE, SEED).setName("worn paint (computed)");
+		machined = createMachined(MACHINED_SIZE, SEED + 1).setName("machined cast iron (computed)");
+		turnedSteel = createTurnedSteel(STEEL_SIZE, SEED + 2).setName("turned steel (computed)");
+		cage = createCage(CAGE_WIDTH, CAGE_HEIGHT).setName("bearing cage (computed)");
+		floor = createFloor(FLOOR_SIZE, SEED + 3).setName("floor (computed)");
+		namePlate = createNamePlate(NAME_PLATE_WIDTH, NAME_PLATE_HEIGHT, SEED + 4).setName("name plate (computed)");
+		for (Texture repeated : new Texture[] { paint, machined, turnedSteel, cage, floor }) {
+			repeated.setWrapMode(Texture.WrapMode.REPEAT);
+		}
+	}
+
+	// ----- Computed textures -----
+
+	/**
+	 * The worn paint, a tile of PAINT_TILE meters:
+	 * <ul>
+	 * <li>the blue paint, with large faded patches and the fine grain of a sprayed coat;</li>
+	 * <li>chips: where a noise passes a threshold the paint is gone. At the edge of a chip the red primer shows, inside
+	 *     it the bare cast iron, rusty where the chip is deepest. The threshold is reached in small islands, of all sizes:
+	 *     the noise has several octaves;</li>
+	 * <li>scratches: thin straight lines of bare metal, in all directions;</li>
+	 * <li>oil: dark stains, and runs going down (the texture is laid with v along the height on the walls).</li>
+	 * </ul>
+	 */
+	public static Texture createPaint(int size, int seed) {
+		Texture texture = new Texture(size, size);
+		float[][] scratch = scratches(size, 60, seed + 5);
+		for (int y = 0; y < size; y++) {
+			for (int x = 0; x < size; x++) {
+				// The paint: faded patches, grain
+				float fade = periodicNoise(x, y, size, 3, seed);
+				Color color = shade(PAINT_BLUE, 0.86f + 0.28f * fade);
+				color = shade(color, 0.97f + 0.06f * Noise.hash(x, y, 0, seed));
+
+				// Chips: primer at the edge, cast iron inside, rust at the bottom of the chip. A large noise gathers them in
+				// worn areas, where the threshold is lower
+				float worn = periodicNoise(x, y, size, 2.5f, seed + 8);
+				float threshold = 0.72f - 0.1f * Noise.smoothstep(0.45f, 0.7f, worn);
+				float chips = periodicNoise(x, y, size, 10, seed + 1) * 0.65f + periodicNoise(x, y, size, 36, seed + 2) * 0.35f;
+				if (chips > threshold) {
+					float depth = Noise.smoothstep(threshold, threshold + 0.03f, chips);
+					Color under = mix(PRIMER, CAST_IRON, Noise.smoothstep(threshold + 0.02f, threshold + 0.035f, chips));
+					under = mix(under, RUST, 0.7f * Noise.smoothstep(threshold + 0.05f, threshold + 0.1f, chips));
+					color = mix(color, under, depth);
+				}
+
+				// Scratches, through the paint
+				if (scratch[y][x] > 0) color = mix(color, mix(PRIMER, CAST_IRON, 0.6f), 0.7f * scratch[y][x]);
+
+				// Oil: stains, and runs down along v
+				float stain = periodicNoise(x, y, size, 4, seed + 4);
+				float run = periodicNoise(x, 0, size, 30, seed + 6) * (0.55f + 0.45f * periodicNoise(x, y, size, 3, seed + 7));
+				float oil = Math.max(Noise.smoothstep(0.58f, 0.72f, stain), 0.9f * Noise.smoothstep(0.56f, 0.7f, run));
+				color = mix(color, OIL, 0.5f * oil);
+
+				texture.setColor(x, y, color);
+			}
+		}
+		return texture;
+	}
+
+	/**
+	 * Thin straight scratches, randomly placed and oriented, wrapping around the edges of the texture: for each pixel, how
+	 * much it is scratched (0 to 1).
+	 */
+	static float[][] scratches(int size, int count, int seed) {
+		float[][] map = new float[size][size];
+		for (int i = 0; i < count; i++) {
+			float x = size * Noise.hash(i, 0, 1, seed), y = size * Noise.hash(i, 0, 2, seed);
+			double angle = Math.PI * Noise.hash(i, 0, 3, seed);
+			float length = size * (0.03f + 0.12f * Noise.hash(i, 0, 4, seed));
+			for (int s = 0; s < length; s++) {
+				int px = Math.floorMod(Math.round(x + s * (float) Math.cos(angle)), size);
+				int py = Math.floorMod(Math.round(y + s * (float) Math.sin(angle)), size);
+				map[py][px] = Math.max(map[py][px], 1 - Math.abs(2f * s / length - 1) * 0.6f); // Fainter at both ends
+			}
+		}
+		return map;
+	}
+
+	/**
+	 * The floor of the workshop: a smooth concrete floor, painted gray long ago, with large faded patches, the faint arcs
+	 * of the trowel, and fine dust. Low in contrast: it must not take the eye from the gearbox.
+	 */
+	public static Texture createFloor(int size, int seed) {
+		Texture texture = new Texture(size, size);
+		for (int y = 0; y < size; y++) {
+			for (int x = 0; x < size; x++) {
+				float value = 0.5f + 0.08f * periodicNoise(x, y, size, 3, seed) + 0.04f * periodicNoise(x, y, size, 12, seed + 1);
+				float trowel = (float) Math.sin(periodicNoise(x, y, size, 2, seed + 2) * 60);
+				value += 0.012f * trowel;
+				value *= 0.97f + 0.06f * Noise.hash(x, y, 0, seed);
+				texture.setColor(x, y, gray(value));
+			}
+		}
+		return texture;
+	}
+
+	/**
+	 * Machined cast iron: light gray, with the parallel marks of the milling tool (lines along u of varying brightness),
+	 * a few dull patches, and the dark specks of the pores of the casting.
+	 */
+	public static Texture createMachined(int size, int seed) {
+		Texture texture = new Texture(size, size);
+		for (int y = 0; y < size; y++) {
+			float line = 0.94f + 0.08f * Noise.hash(0, y, 0, seed) + 0.04f * (float) Math.sin(2 * Math.PI * y * 24 / size);
+			for (int x = 0; x < size; x++) {
+				float value = 0.58f * line * (0.92f + 0.1f * periodicNoise(x, y, size, 4, seed + 1));
+				if (Noise.hash(x, y, 2, seed) > 0.997f) value *= 0.5f; // Pores
+				Color color = gray(value);
+				color = mix(color, OIL, 0.25f * Noise.smoothstep(0.62f, 0.8f, periodicNoise(x, y, size, 5, seed + 2)));
+				texture.setColor(x, y, color);
+			}
+		}
+		return texture;
+	}
+
+	/**
+	 * Turned steel: the marks of the lathe go around the shaft. On a {@link Tube} u goes around and v along the axis, so
+	 * the marks are lines of constant v.
+	 */
+	public static Texture createTurnedSteel(int size, int seed) {
+		Texture texture = new Texture(size, size);
+		for (int y = 0; y < size; y++) {
+			float line = 0.92f + 0.1f * Noise.hash(0, y, 0, seed);
+			for (int x = 0; x < size; x++) {
+				texture.setColor(x, y, gray(line * (0.97f + 0.05f * Noise.hash(x, y, 1, seed))));
+			}
+		}
+		return texture;
+	}
+
+	/**
+	 * One window of the cage of a bearing, repeated around it (Tube.withPolarEnds()): brass, with a dark window where
+	 * the end of a roller shows, steel, with the shadow of the gap around it. u goes around the bearing, v from the inner
+	 * ring (0) to the outer one (1).
+	 */
+	public static Texture createCage(int width, int height) {
+		Texture texture = new Texture(width, height);
+		for (int y = 0; y < height; y++) {
+			for (int x = 0; x < width; x++) {
+				float u = (x + 0.5f) / width - 0.5f, v = (y + 0.5f) / height - 0.5f; // From the center of the window
+				Color color = shade(BRASS, 0.9f + 0.15f * Noise.hash(x, y, 0, 7));
+				if (Math.abs(u) < 0.32f && Math.abs(v) < 0.36f) {
+					// The window, and in it the end of the roller: a steel disc, a little smaller than the window
+					float r = (float) Math.hypot(u / 0.30f, v / 0.33f);
+					color = r < 1 ? gray(0.72f - 0.25f * r * r) : new Color(18, 16, 14);
+				}
+				texture.setColor(x, y, color);
+			}
+		}
+		return texture;
+	}
+
+	/**
+	 * The name plate: brushed aluminium, a border, and its text engraved (dark) by Java2D. A texture can be drawn like any
+	 * image: here the text is drawn in a BufferedImage, then copied pixel by pixel into the Texture, over the brushed
+	 * metal. Its lines give the gearbox its identity: its maker (the engine), its type, its ratio.
+	 */
+	public static Texture createNamePlate(int width, int height, int seed) {
+		BufferedImage text = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = text.createGraphics();
+		g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+		g.setColor(Color.BLACK);
+		g.drawRoundRect(10, 10, width - 21, height - 21, 18, 18);
+		g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, height / 5));
+		g.drawString("AVENTURA 3D", width / 2 - g.getFontMetrics().stringWidth("AVENTURA 3D") / 2, height * 30 / 100);
+		g.fillRect(30, height * 37 / 100, width - 60, 3);
+		g.setFont(new Font(Font.MONOSPACED, Font.BOLD, height / 11));
+		String[] lines = { "HELICAL GEAR REDUCER  AV-2H", String.format(java.util.Locale.ROOT, "RATIO i = %.2f   z 19/81 20/70", Gearbox.ratio()),
+				"PURE JAVA - CPU ONLY - 2026" };
+		for (int i = 0; i < lines.length; i++) g.drawString(lines[i], 36, height * (54 + 16 * i) / 100);
+		g.dispose();
+
+		Texture texture = new Texture(width, height);
+		for (int y = 0; y < height; y++) {
+			float line = 0.95f + 0.06f * Noise.hash(0, y, 0, seed); // Brushed along the width
+			for (int x = 0; x < width; x++) {
+				Color metal = gray(0.78f * line * (0.98f + 0.04f * Noise.hash(x, y, 1, seed)));
+				float ink = (text.getRGB(x, y) >>> 24) / 255f; // The coverage of the text, from its alpha
+				texture.setColor(x, y, mix(metal, new Color(40, 40, 44), ink));
+			}
+		}
+		return texture;
+	}
+
+	// ----- Helpers -----
+
+	/**
+	 * A noise that repeats over the texture: the pixel (x, y) is placed on a torus in a 3D noise, so that the left and
+	 * right edges, and the top and bottom edges, meet without a seam (as in StarshipInterior's ShipTextures). The scale is
+	 * about the number of features across the texture.
+	 */
+	static float periodicNoise(int x, int y, int size, float scale, int seed) {
+		double ax = 2 * Math.PI * x / size, ay = 2 * Math.PI * y / size;
+		float r = scale / (float) (2 * Math.PI);
+		return Noise.fbm((float) (r * Math.cos(ax) + r * Math.sin(ay)), (float) (r * Math.sin(ax)), (float) (r * Math.cos(ay)), 4, seed);
+	}
+
+	static Color gray(float value) {
+		int v = Math.max(0, Math.min(255, Math.round(value * 255)));
+		return new Color(v, v, v);
+	}
+
+	static Color mix(Color a, Color b, float t) {
+		t = Math.max(0, Math.min(1, t));
+		return new Color(Math.round(a.getRed() + (b.getRed() - a.getRed()) * t), Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * t),
+				Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * t));
+	}
+
+	static Color shade(Color color, float factor) {
+		return new Color(Math.min(255, Math.round(color.getRed() * factor)), Math.min(255, Math.round(color.getGreen() * factor)),
+				Math.min(255, Math.round(color.getBlue() * factor)));
+	}
+}
