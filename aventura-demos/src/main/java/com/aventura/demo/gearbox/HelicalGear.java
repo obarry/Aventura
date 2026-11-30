@@ -84,6 +84,8 @@ public class HelicalGear extends GearboxShape {
 	static final int FLANK_POINTS = 4;
 	/** The largest twist of a slice of the helix, in radians: more slices on the small gears, whose teeth turn faster. */
 	static final double MAX_SLICE_TWIST = 0.035;
+	/** The number of equal steps around a hole of the web (plus the four corners of its sector, see generateWebSector()). */
+	static final int HOLE_SEGMENTS = 32;
 
 	protected final int teeth;
 	protected final float module, width, helixAngle, boreRadius;
@@ -364,33 +366,45 @@ public class HelicalGear extends GearboxShape {
 	}
 
 	/**
-	 * One sector of the web, between two angles, with a hole in its middle. The edge of the sector (inner arc, side,
-	 * outer arc, side) is joined to the circle of the hole: each point of the edge to the point of the circle in the same
-	 * direction from the center of the hole. Seen from that center, the edge is walked once around, so the quads do not
-	 * overlap. Then the wall of the hole, a short cylinder seen from inside.
+	 * One sector of the web, between two angles, with a hole in its middle. The circle of the hole is joined to the edge
+	 * of the sector (inner arc, side, outer arc, side): around the center c of the hole, in HOLE_SEGMENTS equal steps, a
+	 * point of the circle and the point of the edge in the same direction from c (where a ray from c leaves the sector),
+	 * plus the four corners of the sector, each with the point of the circle in its direction. Seen from c, the edge is
+	 * walked once around, so the quads do not overlap.
 	 * <pre>
 	 *      outer arc
 	 *    +-----------+
-	 *    |  .-----.  |     each point of the edge joined
-	 *    |  |  c  |  |     to the point of the hole in
-	 *    |  '-----'  |     the same direction from c
+	 *    |  .-----.  |     a ray from c, every 360 / HOLE_SEGMENTS degrees:
+	 *    |  |  c ---------> a point of the hole, a point of the edge
+	 *    |  '-----'  |
 	 *    +-----------+
 	 *      inner arc
 	 * </pre>
+	 * The equal steps make the hole round: it was first joined point by point to an edge cut in equal parts, which left
+	 * steps of up to 40 degrees around the hole where the sides of the sector are long. The steps are symmetric around the
+	 * axis of the sector (the first ray points away from the axis of the gear), so that the two sectors on each side of a
+	 * side line put their points at the same places on it: the faces of the web have no crack there. Then the wall of the
+	 * hole, a short cylinder seen from inside, its normals towards the center, smooth.
 	 */
 	void generateWebSector(double a, double b) {
-		final int arcSegments = 6, sideSegments = 3;
-		// The edge of the sector, counter-clockwise seen from +Z around the center of the hole
-		List<double[]> edge = new ArrayList<double[]>();
-		for (int i = 0; i < arcSegments; i++) edge.add(polar(hubRadius, b + (a - b) * i / arcSegments));     // Inner arc, b to a
-		for (int i = 0; i < sideSegments; i++) edge.add(polar(hubRadius + (rimRadius - hubRadius) * i / sideSegments, a)); // Side a, outwards
-		for (int i = 0; i < arcSegments; i++) edge.add(polar(rimRadius, a + (b - a) * i / arcSegments));     // Outer arc, a to b
-		for (int i = 0; i < sideSegments; i++) edge.add(polar(rimRadius + (hubRadius - rimRadius) * i / sideSegments, b)); // Side b, inwards
 		double[] center = polar((hubRadius + rimRadius) / 2, (a + b) / 2);
-		int k = edge.size();
+		double axis = (a + b) / 2; // The direction of the center of the hole from the axis of the gear
+		// The directions from the center: the equal steps, and the four corners of the sector, in increasing order
+		List<Double> directions = new ArrayList<Double>();
+		for (int i = 0; i < HOLE_SEGMENTS; i++) directions.add(axis + 2 * Math.PI * i / HOLE_SEGMENTS);
+		double[][] corners = { polar(hubRadius, a), polar(rimRadius, a), polar(rimRadius, b), polar(hubRadius, b) };
+		for (double[] corner : corners) {
+			double direction = Math.atan2(corner[1] - center[1], corner[0] - center[0]);
+			while (direction < axis) direction += 2 * Math.PI;
+			directions.add(direction);
+		}
+		java.util.Collections.sort(directions);
+		int k = directions.size();
+		List<double[]> edge = new ArrayList<double[]>();
 		double[][] hole = new double[k][];
 		for (int i = 0; i < k; i++) {
-			double direction = Math.atan2(edge.get(i)[1] - center[1], edge.get(i)[0] - center[0]);
+			double direction = directions.get(i);
+			edge.add(edgePoint(center, direction, a, b));
 			hole[i] = new double[] { center[0] + holeRadius * Math.cos(direction), center[1] + holeRadius * Math.sin(direction) };
 		}
 		for (float z : new float[] { webThickness / 2, -webThickness / 2 }) {
@@ -416,6 +430,34 @@ public class HelicalGear extends GearboxShape {
 			int j = (i + 1) % k;
 			addQuad(bottom[i], bottom[j], top[j], top[i], sideOf(bottom[i], bottom[j], top[j], top[i]));
 		}
+	}
+
+	/**
+	 * Where a ray from the center of a hole, in the given direction, leaves the sector of the web between the angles a
+	 * and b: the nearest of its crossings with the outer arc (always, the center is inside it), the inner arc (when the
+	 * ray goes towards the hub) and the two side lines (when the crossing is between the hub and the rim).
+	 */
+	double[] edgePoint(double[] c, double direction, double a, double b) {
+		double dx = Math.cos(direction), dy = Math.sin(direction);
+		double along = c[0] * dx + c[1] * dy, c2 = c[0] * c[0] + c[1] * c[1];
+		// Outer circle: |c + t d|^2 = rim^2, c inside: the positive root
+		double t = -along + Math.sqrt(along * along - (c2 - rimRadius * rimRadius));
+		// Inner circle, c outside: the nearer root, if the ray meets it ahead
+		double discriminant = along * along - (c2 - hubRadius * hubRadius);
+		if (discriminant >= 0) {
+			double ti = -along - Math.sqrt(discriminant);
+			if (ti > 0) t = Math.min(t, ti);
+		}
+		// The side lines, from the axis at the angles a and b: c + t d = s u, so t = -(u x c) / (u x d)
+		for (double angle : new double[] { a, b }) {
+			double ux = Math.cos(angle), uy = Math.sin(angle);
+			double cross = ux * dy - uy * dx;
+			if (Math.abs(cross) < 1e-12) continue;
+			double ts = -(ux * c[1] - uy * c[0]) / cross;
+			double s = (c[0] + ts * dx) * ux + (c[1] + ts * dy) * uy;
+			if (ts > 0 && s >= hubRadius - 1e-9 && s <= rimRadius + 1e-9) t = Math.min(t, ts);
+		}
+		return new double[] { c[0] + t * dx, c[1] + t * dy };
 	}
 
 	static double[] polar(double radius, double angle) {

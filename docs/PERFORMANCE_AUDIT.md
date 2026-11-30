@@ -1224,3 +1224,44 @@ checksums of `PerfBench` (identical images), and measured with P0:
 | MT7 | Clearing of the buffers by bands | To do if P0 shows a stake |
 | MT8 | Several shadow maps at the same time | To do after D4 |
 | V2 | Rendering thread in the demos (model B) | To do, with the Swing component of the BACKLOG |
+
+### 12.4 Update of November 30, 2026: shadows drawn at each image
+
+The new demo `GearboxShowcase` (see [GEARBOX.md](GEARBOX.md#11-performance)) is the first scene whose shadow casters
+move at every image: its gears turn, so its two shadow maps (key and rim directional lights) are drawn again at every
+image (`invalidateShadowMap()`), where `TempleRuins` and `StarshipInterior` keep theirs (R9). It shows a case that
+this section had not met: **`SHADOWS` as large as `MAIN_PASS`**. On Olivier's laptop, first version of the demo
+(32,352 triangles, maps of 2048 and 1024 pixels, 1000 × 562 pixels):
+
+```
+Frame 72.7 ms (SETUP 2.4, SHADOWS 31.4, GEOMETRY 6.2, MAIN_PASS 31.2, OVERLAYS 1.4, PRESENT 0.1)
+```
+
+Measured in the cloud workspace (2 processors), six images of the flight, gears turning:
+
+| Shadow maps | `SHADOWS` | `MAIN_PASS` | Frame |
+|---|---|---|---|
+| Key 2048, rim 1024 | 74 to 77 ms | 170 ms | 261 ms |
+| Key 1024, rim 512, tighter shadowing element (the demo now) | 49.5 ms | 155 to 175 ms | 220 to 245 ms |
+| The same, rim light switched off (`setEnabled(false)`) | 29 ms | 130 to 140 ms | 175 to 185 ms |
+| Gears stopped (maps kept) | 1 to 2 ms | 145 to 175 ms | 157 to 196 ms |
+
+**What it shows.** The size of the maps is the smaller part: halving them saved a third of `SHADOWS`. What remains is
+a **fixed cost per light of about 20 ms** in the workspace, the same for a map of 512 pixels as for one of 1024: the
+geometry stage of the shadow pass (`prepareShadowMapElement()`: all the vertices transformed in the space of the light,
+in the rendering thread alone) and the setup of **every** triangle for the rasterization: the shadow pass culls no
+face, where the main pass (`GEOMETRY`, 6 ms for the same triangles) culls those turned away from the camera, about half
+of them. With two lights, `SHADOWS` is two thirds sequential.
+
+**Priorities raised** by this case, in the order of their gain on effort:
+
+| Id | Proposal | Gain on `GearboxShowcase` | Effort | Where |
+|---|---|---|---|---|
+| N8 (new) | **A `castShadows` switch per light** (BACKLOG §3): a light that lights but casts no shadow, no map, no lookup | The rim light: -20 ms, -40% of `SHADOWS` | S | `features`, with the materials of the demo |
+| R9 | **Culling of the faces in the shadow pass**: for a closed Element, only the faces turned towards the light (or away from it, which also reduces the acne) | About half of the triangles of each map, for the setup and the rasterization | S to M | `perf-multithreading` |
+| MT5 | **Geometry stage of the shadow maps in parallel** (§12.2): its condition ("P0 shows the geometry of `SHADOWS` above ≈ 10% of the frame") is **met** by this scene: about 40 ms of the 50 ms of `SHADOWS` in the workspace | The fixed cost divided by the number of cores | M (after MT4) | `perf-multithreading` |
+
+`GearboxShowcase` joins `TempleRuins` as a reference scene of P0: `TempleRuins` for the geometry of the main pass,
+`GearboxShowcase` for the geometry of the shadow passes (its world is built without a window, see `TestGearboxShowcase`). In the
+roadmap of §12.3, R9 (culling of the faces) is done with step 1 (R1, culling, the same rule: remove the work before
+sharing it), and MT5 stays with step 2, now justified.

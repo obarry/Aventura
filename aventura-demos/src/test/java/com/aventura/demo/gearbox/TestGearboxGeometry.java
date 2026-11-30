@@ -93,6 +93,34 @@ public class TestGearboxGeometry {
 	}
 
 	@Test
+	public void testWeb_holesRoundAndNoGapNorOverlap() {
+		System.out.println("***** Test Gearbox : the web of a wheel and its holes *****");
+		HelicalGear wheel = new HelicalGear(70, 0.012f, 0.16f, 0.26f, 0.08f).withWeb(0.03f, 0.045f, 0.135f, 0.2f, 6, 0.72f);
+		wheel.build();
+		float z = 0.045f / 2;
+		double area = 0;
+		int holeVertices = 0;
+		double hubRadius = 0.135, rimRadius = wheel.getRootRadius() - 0.03, holeRadius = 0.72 * (rimRadius - hubRadius) / 2;
+		for (Triangle t : wheel.getTriangles()) {
+			Vertex[] v = { t.getV1(), t.getV2(), t.getV3() };
+			boolean onWeb = true;
+			for (Vertex x : v) onWeb &= Math.abs(x.getPos().getZ() - z) < 1e-6 && x.getNormal().getZ() > 0.99f;
+			if (!onWeb) continue;
+			Vector3 ab = new Vector3(v[0].getPos(), v[1].getPos()), ac = new Vector3(v[0].getPos(), v[2].getPos());
+			area += ab.cross(ac).length() / 2;
+		}
+		// The faces of the web cover the ring between the hub and the rim, but the holes: no gap, no overlap (the circles
+		// are polygons: within 1%)
+		double expected = Math.PI * (rimRadius * rimRadius - hubRadius * hubRadius) - 6 * Math.PI * holeRadius * holeRadius;
+		assertEquals(expected, area, expected * 0.01);
+		// The holes are round: their walls have at least HOLE_SEGMENTS points per hole and per face
+		for (Vertex x : wheel.getVertices()) {
+			if (Math.abs(x.getNormal().getZ()) < 1e-6 && Math.abs(x.getPos().getZ() - z) < 1e-6) holeVertices++;
+		}
+		assertTrue("round holes: " + holeVertices, holeVertices >= 6 * HelicalGear.HOLE_SEGMENTS);
+	}
+
+	@Test
 	public void testMesh_teethNeverOverlapAndTouch() {
 		System.out.println("***** Test Gearbox : the teeth of the gears in mesh never overlap, and touch *****");
 		Gearbox gearbox = new Gearbox(textures());
@@ -152,6 +180,24 @@ public class TestGearboxGeometry {
 		float intermediate1 = gearbox.getIntermediate().getShaft().getAngle(), output1 = gearbox.getOutput().getShaft().getAngle();
 		assertEquals("the intermediate shaft turns the other way", -19f / 81, intermediate1 - intermediate0, 1e-5f);
 		assertEquals("the output shaft turns the same way as the input, 14.9 times slower", 1 / Gearbox.ratio(), output1 - output0, 1e-5f);
+	}
+
+	@Test
+	public void testBearings_innerRingAndCageTurn() {
+		System.out.println("***** Test Gearbox : the inner rings and the cages of the bearings turn *****");
+		Bearing bearing = new Bearing(0.035f, 0.075f, 0.09f, textures());
+		// Raceways at 0.035 + 0.0088 and 0.075 - 0.0088: the cage turns at Ri / (Ri + Ro), a little less than half
+		assertEquals(0.0438 / (0.0438 + 0.0662), bearing.getCageRatio(), 1e-4);
+		assertTrue(bearing.getCageRatio() < 0.5f);
+		// Square windows: about as many rollers as the space between the raceways fits on their middle circle
+		assertEquals(Math.round(2 * Math.PI * 0.055 / 0.0224), bearing.getRollers());
+		Gearbox gearbox = new Gearbox(textures());
+		gearbox.setInputAngle(1);
+		Bearing first = gearbox.getInput().getBearings().get(0);
+		assertEquals("the inner ring turns with the shaft", 1, first.getInnerRingAngle(), 1e-6);
+		assertEquals("the cage at its own speed", first.getCageRatio(), first.getCageAngle(), 1e-6);
+		bearing.build();
+		assertTrue("the ends of the rollers: a few triangles", bearing.getSubElements().size() == 3);
 	}
 
 	@Test

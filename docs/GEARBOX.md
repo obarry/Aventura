@@ -17,9 +17,9 @@
 | **What** | A two stage helical gear reducer, as found in a factory: a cast iron casing painted blue and worn, its upper half taken off to show the gears; three shafts on roller bearings, two pairs of helical gears, a name plate. The gears turn slowly, in the ratio of their teeth |
 | **Where** | `com.aventura.demo.gearbox` (12 classes), tests in the same package of the test sources, in the `aventura-demos` module |
 | **Run** | `mvn test-compile exec:java -Dexec.mainClass=com.aventura.demo.gearbox.GearboxShowcase` (from the project root, or the class `GearboxShowcase` run from the IDE) |
-| **Scene** | About 32,000 triangles, 6 computed textures (about 3 MB), 2 directional lights with shadows (key and rim) and an ambient light, a haze |
+| **Scene** | About 36,500 triangles, 6 computed textures (about 3 MB), 2 directional lights with shadows (key and rim) and an ambient light, a haze |
 | **Cameras** | Helicopter (one lap around the gearbox in 72 s, going up and down, closer and farther), orbit at the mouse, close-up on the first stage |
-| **Animations** | The gears (3 to 48 turns per minute at the input), the exploded view (the shafts lifted out of the casing) |
+| **Animations** | The gears (3 to 48 turns per minute at the input, slowed down to the image rate against the stroboscopic effect), the inner rings and the cages of the bearings, the exploded view (the shafts lifted out of the casing) |
 | **Engine changes** | None: this first version uses the engine as it is. The second step adds the engine features that metal asks for (§9) |
 
 ## Contents
@@ -117,7 +117,7 @@ the bearings are cut in half there.
 | Stage 2 | Module 12 mm, 20 and 70 teeth, 160 mm wide, axes 0.54 m apart | `Gearbox` |
 | Helix | 15 degrees; opposite hands in a pair, the same hand on the intermediate shaft | `HelicalGear` |
 | Ratio | 81/19 x 70/20 = **14.92**: at 12 turns per minute at the input, the output makes 0.8 | `Gearbox.ratio()` |
-| Bearings | Cylindrical roller bearings, 90 mm wide, two per shaft | `Bearing` |
+| Bearings | Cylindrical roller bearings, 90 mm wide, two per shaft; 15 to 19 rollers, their cage turning at 0.40 to 0.42 of the speed of the shaft | `Bearing` |
 
 <p align="center">
   <img src="images/gearbox_exploded.jpg" alt="Gearbox: the exploded view" width="800"><br/>
@@ -141,7 +141,7 @@ the bearings are cut in half there.
 | `Slab` | **New shape**: a block given by its corners, its top cut by half circle notches (walls, flanges, ribs, floor, base) |
 | `NamePlate` | **New shape**: a thin plate whose face carries a texture laid once |
 | `Casing` | The lower half of the casing: slabs, half bosses, ribs, nuts, drain plug, name plate |
-| `Bearing` | A roller bearing: two rings and the cage, whose texture shows the rollers |
+| `Bearing` | A roller bearing: the outer ring, fixed; the inner ring, turning with the shaft; the cage and the ends of the rollers, turning at their own speed |
 | `Shaft` | The turning part of a shaft line: its cylinders, its gears, its key, its end plates |
 | `ShaftAssembly` | A shaft line laid in the casing: the shaft and its two bearings, moved for the exploded view |
 | `GearboxTextures` | The textures, all computed |
@@ -203,7 +203,7 @@ The camera moves, the lights do not: as the helicopter turns, the highlights sli
 | Machined cast iron | The joint plane, the faces and the bores of the bosses | `createMachined()`: light gray, the parallel marks of the milling tool, pores, oil. More shine |
 | Turned steel | The shafts, the end plates | `createTurnedSteel()`: the circular marks of the lathe (lines of constant v on a `Tube`) |
 | Polished steel | The gears | No texture: a steel color, slightly blue, and the highest shininess (exponent 70) |
-| Brass and rollers | The bearings | `createCage()`: one window of the cage and the end of its roller, laid around the axis (§6) |
+| Brass, steel | The bearings | `createCage()`: one window of the cage, laid around the axis; `createRingMarking()`: the designation engraved on the rings (§6) |
 | Aluminium | The name plate | `createNamePlate()`: brushed, the text engraved by Java2D |
 | Concrete | The floor | `createFloor()`: low in contrast, so that it does not take the eye |
 
@@ -284,10 +284,19 @@ polygon with holes.
 
 ### The web and its holes
 
-A web pierced with six round holes is a polygon with holes. It is cut into six sectors, one hole each; the edge of a
-sector (inner arc, side, outer arc, side) is joined to the circle of its hole, each point to the point of the circle in
-the same direction from the center of the hole. Seen from that center, the edge is walked once around: the quads never
-overlap. The walls of the holes are short cylinders seen from inside.
+A web pierced with six round holes is a polygon with holes. It is cut into six sectors, one hole each, and the circle
+of the hole is joined to the edge of its sector (inner arc, side, outer arc, side) by rays from the center of the hole:
+32 rays at equal angles, plus one through each corner of the sector. Each ray gives a point of the circle and the point
+where it leaves the sector (the nearest of its crossings with the arcs and the side lines, `HelicalGear.edgePoint()`).
+Seen from the center, the edge is walked once around: the quads never overlap. The walls of the holes are short
+cylinders seen from inside, their normals towards the center, smooth.
+
+The first version joined the circle point by point to an edge cut in equal parts: the hole got only 18 points, unevenly
+spread (steps of up to 40 degrees where the sides of the sector are long), and its machined bore looked faceted. The equal
+steps cost 1,300 triangles for the two wheels (+3.7%). They are symmetric around the axis of the sector, so the two
+sectors on each side of a side line put their points at the same places on it: no crack in the web. The test
+`testWeb_holesRoundAndNoGapNorOverlap()` adds up the areas of the triangles of a face of the web: the area of the ring
+less the holes, within the 1% of the polygons.
 
 ### The walls and their half bores
 
@@ -296,18 +305,75 @@ it. `Slab` cuts it in vertical columns, narrow in the notches; in a notch, the t
 point to its axis. The same class makes the walls, the flanges, the ribs, the floor and the base, with textures laid in
 meters so that they have the same scale everywhere.
 
-### Bearings and their rollers
+### Bearings: what turns, and how fast
 
-The rollers are not modeled: 6 bearings with 17 to 31 rollers would be thousands of triangles. Their ends are drawn in
-the texture of the cage, one window and its roller, repeated around the axis: `Tube.withPolarEnds()` lays u around
-the axis and v from the inner to the outer radius, with a whole number of segments per window.
+The outer ring of a bearing is held by the casing; its inner ring turns with the shaft. The rollers roll between the
+two without slipping: on the fixed outer ring their point of contact does not move, on the inner ring it moves at the
+speed of the inner raceway, w Ri. The center of a roller, halfway, moves at half that speed on a circle of radius
+(Ri + Ro) / 2, so the rollers and their cage turn at
+
+```
+w cage = w shaft Ri / (Ri + Ro)
+```
+
+a little less than half the speed of the shaft (0.40 for the bearings of the input shaft): the classic result of the
+kinematics of bearings, an epicyclic train whose planets are the rollers. `Bearing.setShaftAngle()` turns the inner ring
+by the angle of the shaft and the cage by that angle times the ratio, called by `ShaftAssembly.setAngle()` with the
+shaft.
+
+<p align="center">
+  <img src="images/gearbox_bearing.jpg" alt="Gearbox: a bearing of the output shaft" width="800"><br/>
+  <em>A bearing of the output shaft: the rings, flush, engraved with their designation; the ends of the rollers, round
+  and domed, in the windows of the brass cage, recessed behind them.</em>
+</p>
+
+### Bearings: details for a few triangles
+
+Six bearings of 15 to 19 rollers each, their rollers modeled as cylinders (some 6,000 triangles) and their cages with
+the windows cut out (some 20,000 more, as the web of a wheel), would weigh as much as the gears. The bearing is made of
+what shows, at the lowest cost:
+
+- **The windows of the cage are a texture**, laid around the axis (`Tube.withPolarEnds()`: u around, v from the inner
+  to the outer radius, a whole number of segments per window). The number of rollers is chosen so that a window is
+  square on the bearing (as many as the height of the cage fits on its middle circle), and the texture is square: the
+  windows are not stretched.
+- **The ends of the rollers are geometry**: one disc of 10 triangles per roller and per face, 2,000 triangles for the six
+  bearings. Their normals lean outwards at the edge of the disc: lit, a flat disc looks slightly domed, like the
+  chamfered end of a real roller, and catches the light like steel. They turn with the cage, which a texture would do
+  too, but they also have their own highlights, which a texture would not.
+- **The depths step back**, as on a real bearing: the rings are flush with the face of the bearing, the ends of the
+  rollers 8.5% of the width behind (8 mm), the cage 10% behind. The shadows of the key light fall in the steps.
+- **The designation is engraved on the faces of the rings** (`createRingMarking()`, drawn by Java2D like the name plate,
+  laid twice around): on the inner ring, it is what shows that the ring turns. The face seen from -Z gets its u reversed
+  (`Tube.polarAnnulus()`), so that the text reads the same way on both faces instead of being mirrored on one.
+
+### The stroboscopic effect
+
+An animation shows the gears at instants, a few times per second, like a stroboscope. The teeth all look alike: from
+one image to the next, the eye matches each tooth with the nearest tooth of the next image, which is not necessarily the
+same one. If a tooth moves by less than half a tooth between two images, the gear is seen turning the right way; by
+more than half a tooth, it seems to turn backwards; by exactly one tooth, it seems to stand still: the "wagon wheel" of
+the westerns, and the theorem of Nyquist and Shannon (a pattern must be sampled at least twice per period).
+
+The fastest pattern is the teeth of pinion 1: at 24 turns per minute and 15 images per second, they move by half a
+tooth per image, and the illusion begins (Olivier saw it when testing the demo; the rate of the images, which changes
+with the view, made it come and go). `advanceGears()` therefore slows the gears down when the images come too slowly:
+at most a quarter of a tooth of pinion 1 per image, a margin under the half since the rate of the images varies. The
+title shows the speed the gears really have, and the speed asked. The protection can be switched off in the Gears menu,
+to show the effect.
 
 ### Shadows that move sometimes
 
 The shadow maps are kept from one image to the next (`setStaticShadowCasters(true)`): when only the camera moves (the
 helicopter with the gears stopped, the orbit), they are not drawn again. When the gears turn or the gearbox comes apart,
-`gearboxMoved()` tells the two lights (`invalidateShadowMap()`). The maps cover only the stage (`setShadowingElement()`):
-the gearbox and the 3.6 m of floor under it, not the 60 m floor that fades in the haze, which would spread their pixels.
+`gearboxMoved()` tells the two lights (`invalidateShadowMap()`), and both maps are drawn again at each image. This is
+what sets this demo apart from the others, whose maps are kept (TempleRuins, StarshipInterior but for its door): here
+the shadow pass is paid at every image, and it weighed as much as the main pass in the first version (§11).
+
+So the maps are sized for that. They cover only the stage (`setShadowingElement()`): the gearbox and the 2.4 m of floor
+under it where its shadows fall, not the 60 m floor that fades in the haze. The key light has a map of 1024 pixels
+(texels of about 2.3 mm, enough for the shadows of the teeth, PCF smoothing them), the rim light one of 512 pixels: from
+behind, its shadows hardly show, and it casts them only because every directional light does (see §10).
 
 ### An exploded view made of three Translations
 
@@ -333,13 +399,13 @@ then copied pixel by pixel into a `Texture`, its alpha mixing a dark ink over th
 | `Space` | Gears turning or stopped |
 | `V` | Reverse |
 | `X` | Exploded view / assembled (3 s) |
-| Gears menu | The speed of the input shaft: 3 to 48 turns per minute (the output shows its speed) |
+| Gears menu | The speed of the input shaft: 3 to 48 turns per minute (the output shows its speed); no stroboscopic effect (on by default: the gears are slowed down to the image rate, see §6) |
 | Rendering menu | Lines, hidden lines (Monochrome), unlit, flat, shading |
 | Effects menu | Textures, mipmapping, specular highlights, shadows, soft shadows, rim light, haze |
 | `I` | Statistics, with the rendering times of the last lap of the helicopter |
 
-The title of the window shows the camera, the field of view, the speeds of the input and output shafts, and the
-rendering time. The animation is a chain of images on the Swing thread, each moved by the time elapsed since the
+The title of the window shows the camera, the field of view, the speeds of the input and output shafts (the real ones,
+and the speed asked if they are slowed down against the stroboscopic effect), and the rendering time. The animation is a chain of images on the Swing thread, each moved by the time elapsed since the
 previous one (see TempleRuins): it stops by itself when nothing moves (orbit, gears stopped).
 
 <p align="center">
@@ -353,8 +419,8 @@ previous one (see TempleRuins): it stops by itself when nothing moves (orbit, ge
 
 | Test | What it checks |
 |---|---|
-| `TestGearboxGeometry` | The sizes of a gear (pitch, tip, root, base radiuses; half a pitch on the pitch circle); the profile turns counter-clockwise; the triangles of a gear face the side of their normals; **the teeth of the gears in mesh never overlap, and touch**, on both stages; the axes are the sum of the pitch radiuses; the kinematics (ratio, directions); the exploded view; the notches of a slab and their normals; the tubes |
-| `TestGearboxShowcase` | The scene and its budget of triangles; images rendered without a window from each camera; the helicopter stays above the gearbox and closes its lap; the gears turn with the time; the shadow maps kept while only the camera moves, drawn again when the gears turn; the exploded view; the rim light switched off |
+| `TestGearboxGeometry` | The sizes of a gear (pitch, tip, root, base radiuses; half a pitch on the pitch circle); the web of a wheel, its round holes, without gap nor overlap; the profile turns counter-clockwise; the triangles of a gear face the side of their normals; **the teeth of the gears in mesh never overlap, and touch**, on both stages; the axes are the sum of the pitch radiuses; the kinematics (ratio, directions); the exploded view; the inner ring and the cage of a bearing turn, at Ri / (Ri + Ro) for the cage, its windows square; the notches of a slab and their normals; the tubes |
+| `TestGearboxShowcase` | The scene and its budget of triangles; images rendered without a window from each camera; the helicopter stays above the gearbox and closes its lap; the gears turn with the time; the shadow maps kept while only the camera moves, drawn again when the gears turn; the exploded view; the rim light switched off; no more than a quarter of a tooth per image against the stroboscopic effect |
 
 `DocumentationImages` renders the images of this document (`gearbox*.jpg`) as the demo does, from its cameras.
 
@@ -392,7 +458,9 @@ Chosen with Olivier before the demo, in this order (see [BACKLOG §2c](BACKLOG.m
 
 ### Of the demo
 
-- **The bearings do not turn**: only their inner ring and their rollers would, too small to be seen turning.
+- **The rollers do not spin on themselves**: their ends are discs, symmetric, which would look the same turning.
+- **At high speeds the gears are slowed down** to the rate of the images, against the stroboscopic effect: the speed
+  asked is reached only when the images come fast enough (60 images per second for 48 turns per minute).
 - **No oil, no upper casing**: an open, dry gearbox.
 - **The wear of the paint does not follow the edges**: the paint is a repeated texture, its chips are spread by noise.
   Real wear is at the edges and the corners, which would need a texture per face, or a mask from the geometry.
@@ -404,8 +472,9 @@ Chosen with Olivier before the demo, in this order (see [BACKLOG §2c](BACKLOG.m
 |---|---|---|
 | One shininess per Element | The machined joint plane shines like the painted wall of the same `Slab`; the chips are as dull as the paint | Specular map (feature B) |
 | Phong highlights only, no reflection | Polished steel looks like gray plastic away from the highlights | Reflection map and Fresnel (A, C) |
-| Every directional light casts shadows | The rim light draws its own shadow map, which it hardly needs | A `castShadows` switch per light (backlog §3) |
-| The shadow maps are drawn again whole when one Element moves | With the gears turning, the two maps (2048 and 1024 pixels, 32,000 triangles) are drawn at each image: about a third of the time | A static and a dynamic map per light, the moving casters drawn over a copy of the static one |
+| The shadow pass is paid at every image when the gears turn, and most of it is a fixed cost per light: all the 36,500 triangles transformed in the space of the light (sequentially), then set up for the rasterization (all of them: the shadow pass does not cull faces) | About 20 ms per light in the workspace, whatever the size of the map: the rim light costs as much as the key light (§11) | **Raised in priority** (November 30): the geometry of the shadow maps in parallel (audit MT5), the culling of the faces of closed Elements in the shadow pass (audit R9), a `castShadows` switch per light (backlog §3) |
+| Every directional light casts shadows | The rim light draws a map it hardly needs: about 40% of the shadow pass | A `castShadows` switch per light (backlog §3) |
+| The shadow maps are drawn again whole when one Element moves | The static casing and floor are drawn again with the gears | A static and a dynamic map per light, the moving casters drawn over a copy of the static one: little gain here, the gears are most of the triangles |
 | A flat background | The studio has no backdrop | Background gradient (E) |
 | `Box` maps its texture once per face | New shapes were needed for the walls (`Slab`) | Texture repetition per face, in world units |
 
@@ -414,16 +483,54 @@ Chosen with Olivier before the demo, in this order (see [BACKLOG §2c](BACKLOG.m
 ## 11. Performance
 
 Measured in the cloud workspace used to write the demo (2 processors), at 1000 x 562 pixels, over a whole lap of the
-helicopter with the gears turning (288 images): **261 ms per image on average, 180 to 437 ms**, of the same order as
-TempleRuins and StarshipInterior in the same workspace (200 and 267 ms). On Olivier's laptop, where TempleRuins takes
-36.5 ms, the gearbox would be of the order of 45 to 50 ms per image, to be measured with the lap times the demo reports
-(Camera menu, Statistics).
+helicopter with the gears turning (288 images): **214 ms per image on average, 156 to 308 ms**. TempleRuins and
+StarshipInterior take 200 and 267 ms in the same workspace.
 
-Where the time goes, on six images of the flight (same workspace, each line adding to the previous one):
+### The shadows, drawn at each image
+
+The first version of the demo had maps of 2048 pixels (key light) and 1024 (rim light) over 3.6 m of floor: 261 ms per
+image over the lap. On Olivier's laptop the statistics of the demo (Camera menu, Statistics) showed where the time went:
+
+```
+Frame 72.7 ms (SETUP 2.4, SHADOWS 31.4, GEOMETRY 6.2, MAIN_PASS 31.2, OVERLAYS 1.4, PRESENT 0.1)
+```
+
+The shadow pass weighed as much as the main pass, and the demo was slower than the others for a smaller scene. The
+phases, measured in the workspace on six images of the flight with the gears turning:
+
+| Maps | SHADOWS | MAIN_PASS | Frame |
+|---|---|---|---|
+| Key 2048, rim 1024 (first version) | 74 to 77 ms | 170 ms | 261 ms |
+| Key 1024, rim 512, stage of 2.4 m (now) | 49.5 ms | 155 to 175 ms | 220 to 245 ms |
+| The same, rim light off | 29 ms | 130 to 140 ms | 175 to 185 ms |
+| The same, gears stopped (maps kept) | 1 to 2 ms | 145 to 175 ms | 157 to 196 ms |
+
+Halving the maps saved a third of the shadow pass; what remains does not depend on their size: the rim light with a map
+of 512 pixels still costs about 20 ms, as much as the key light minus its larger map. This fixed cost per light is the
+**geometry of the shadow pass**: every vertex transformed into the space of the light, in the rendering thread alone,
+and every triangle set up for the rasterization, all 36,500 of them (the main pass, which culls the faces turned away
+from the camera, takes 6 ms for the same triangles). The main pass is shared between the cores; this is not.
+
+What would remove it, all in the engine, **raised in priority by this demo** (see the
+[performance audit §12.4](PERFORMANCE_AUDIT.md#124-update-of-november-30-2026-shadows-drawn-at-each-image) and the
+[backlog §3](BACKLOG.md#3-shadows)):
+
+| Proposal | Expected effect on this demo | Effort |
+|---|---|---|
+| A `castShadows` switch per light (backlog §3) | The rim light without shadows: -20 ms in the workspace, -40% of the shadow pass | Small |
+| Culling the faces of closed Elements in the shadow pass (audit R9: only the faces turned towards the light, or away from it, which also reduces the acne) | About half of the triangles of each map | Small to medium |
+| The geometry of the shadow maps in parallel (audit MT5) | The fixed cost divided by the number of cores | Medium (after MT4) |
+
+On Olivier's laptop the demo should now be at about 60 ms per image (16 images per second) with the gears turning, to
+be measured with the lap times it reports; with the gears stopped, where the maps are kept, about 40 ms.
+
+### Where the rest of the time goes
+
+On six images of the flight (same workspace, first version, each line adding to the previous one):
 
 | Options | ms per image |
 |---|---|
-| As the demo starts (gears turning, two lights with soft shadows, haze, mipmapping) | 272 |
+| As the demo started (gears turning, two lights with soft shadows, haze, mipmapping) | 272 |
 | Gears stopped (the shadow maps are kept) | 194 |
 | + hard shadows | 159 |
 | + no rim light | 152 |
@@ -431,6 +538,5 @@ Where the time goes, on six images of the flight (same workspace, each line addi
 | + no shadows | 157 |
 | + no mipmapping | 141 |
 
-The shadow maps drawn again at each image cost about 80 ms when the gears turn: two maps of the 32,000 triangles. The
-rest is the main pass: two lights per pixel with their shadow lookups (nine with soft shadows), a texture read with
+The main pass: two lights per pixel with their shadow lookups (nine with soft shadows), a texture read with
 mipmapping. The numbers are noisy, up to 20 % (the workspace is shared: the haze cannot cost time when it is off).

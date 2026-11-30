@@ -219,7 +219,9 @@ public class Tube extends GearboxShape {
 	/**
 	 * Adds to a shape a full flat ring at z, seen from +Z (facing 1) or -Z (facing -1), its texture laid around the
 	 * axis: u from 0 to repeats around, v from 0 at the inner radius to 1 at the outer one. The number of segments is
-	 * rounded to a multiple of the repeats, so that each repeat has whole segments.
+	 * rounded to a multiple of the repeats, so that each repeat has whole segments. Seen from its side, u always goes
+	 * counter-clockwise: on the face seen from -Z it is turned around (u decreases with the angle), so that a text along
+	 * u reads the same way on both faces, instead of being mirrored on one of them.
 	 */
 	static void polarAnnulus(GearboxShape shape, float innerRadius, float outerRadius, float z, int facing, int segments, Texture texture,
 			int repeats) {
@@ -234,7 +236,7 @@ public class Tube extends GearboxShape {
 			inner[i] = shape.vertex(innerRadius * cos, innerRadius * sin, z, side);
 		}
 		for (int i = 0; i < n; i++) {
-			float u0 = (float) i / perRepeat, u1 = (float) (i + 1) / perRepeat;
+			float u0 = facing * (float) i / perRepeat, u1 = facing * (float) (i + 1) / perRepeat;
 			shape.addQuad(inner[i], outer[i], outer[i + 1], inner[i + 1], side, texture,
 					new float[][] { { u0, 0 }, { u0, 1 }, { u1, 1 }, { u1, 0 } }, null);
 		}
