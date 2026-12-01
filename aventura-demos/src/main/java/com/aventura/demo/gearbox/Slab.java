@@ -78,6 +78,8 @@ public class Slab extends GearboxShape {
 	protected Texture sideTexture, topTexture;
 	protected float sideTile = 1, topTile = 1;
 	protected boolean bottom = false;
+	/** Which faces this slab makes: all of them by default; the top, or all but the top, once split (see splitTop()). */
+	protected boolean sides = true, top = true;
 
 	public Slab(String name, float x0, float y0, float z0, float x1, float y1, float z1) {
 		super(name);
@@ -111,6 +113,25 @@ public class Slab extends GearboxShape {
 	public Slab withBottom() {
 		bottom = true;
 		return this;
+	}
+
+	/**
+	 * Splits the top from the slab: this slab keeps its other faces, and the returned one, of the same size, with the
+	 * same notches and the texture of the top, makes the top only. The top is then an Element of its own, which can have
+	 * its own material: the machined joint plane of the casing shines more than the painted wall under it, and has no
+	 * specular map of the paint. To be called once the notches are cut, before the slab is built.
+	 *
+	 * @param name the name of the new Element, the top
+	 * @return the top, to be added to the same parent
+	 */
+	public Slab splitTop(String name) {
+		Slab top = new Slab(name, x0, y0, z0, x1, y1, z1);
+		top.notches.addAll(notches);
+		top.topTexture = topTexture;
+		top.topTile = topTile;
+		top.sides = false;
+		this.top = false;
+		return top;
 	}
 
 	/** The height of the top at x: z1, or the bottom of the notch that cuts it there. */
@@ -157,18 +178,20 @@ public class Slab extends GearboxShape {
 			float ta = top(xa), tb = top(xb);
 			if (ta <= z0 && tb <= z0) continue; // A notch down to the bottom: nothing left
 			// The two faces seen along Y
-			for (float y : new float[] { y0, y1 }) {
+			for (float y : sides ? new float[] { y0, y1 } : new float[0]) {
 				Vector3 side = y == y0 ? front : back;
 				Vertex a = vertex(xa, y, z0, side), b = vertex(xb, y, z0, side), c = vertex(xb, y, tb, side), d = vertex(xa, y, ta, side);
 				addQuad(a, b, c, d, side, sideTexture, uv(sideTile, xa, z0, xb, z0, xb, tb, xa, ta), null);
 			}
 			// The top: flat, or in a notch the inside of a cylinder whose axis is along Y
+			if (!top) continue;
 			Notch notch = notchAt((xa + xb) / 2);
 			Vector3 na = topNormal(notch, xa, ta), nb = topNormal(notch, xb, tb);
 			Vertex a = vertex(xa, y0, ta, na), b = vertex(xb, y0, tb, nb), c = vertex(xb, y1, tb, nb), d = vertex(xa, y1, ta, na);
 			addQuad(a, b, c, d, sideOf(a, b, c, d), topTexture, uv(topTile, xa, y0, xb, y0, xb, y1, xa, y1), null);
 		}
 		// The two ends, seen along X, and the bottom
+		if (!sides) return;
 		endFace(x0, new Vector3(-1, 0, 0));
 		endFace(x1, new Vector3(1, 0, 0));
 		if (bottom) {

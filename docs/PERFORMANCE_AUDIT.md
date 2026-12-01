@@ -1267,7 +1267,9 @@ roadmap of §12.3, R9 (culling of the faces) is done with step 1 (R1, culling, t
 sharing it), and MT5 stays with step 2, now justified.
 
 **Update (December 2026).** N8 is done, on `features`: `ShadowingLight.setCastShadows(false)` (see DESIGN.md §6, Light
-types). `GearboxShowcase` will use it for its rim light when the demo is updated. R9 and MT5 remain, on
+types). `GearboxShowcase` uses it for its rim light since its update: about 20 ms less per image in the workspace,
+over a lap of the helicopter with the gears turning (see GEARBOX.md §11, The second step). R9 and MT5 remain, on
 `perf-multithreading`. A related finding of the same work: a draw list with edges (`setRenderingLines(true)`, or
 `MONOCHROME`) is rasterized by the rendering thread alone, its faces included (see BACKLOG §5): the depth-tested edges
-write their pixels directly and could be drawn by bands too.
+write their pixels directly and could be drawn by bands too. The CAD rendering of the gearbox measures it: 311 ms per
+image against 217 for the shading alone, on 2 cores.

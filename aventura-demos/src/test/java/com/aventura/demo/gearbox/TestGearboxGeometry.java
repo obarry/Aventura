@@ -232,6 +232,22 @@ public class TestGearboxGeometry {
 	}
 
 	@Test
+	public void testSlab_splitTop() {
+		System.out.println("***** Test Gearbox : a slab and its top split apart *****");
+		Slab whole = new Slab("wall", -1, 0, 0, 1, 0.1f, 1).withNotch(0, 0.3f);
+		whole.build();
+		Slab wall = new Slab("wall", -1, 0, 0, 1, 0.1f, 1).withNotch(0, 0.3f);
+		Slab top = wall.splitTop("top");
+		wall.build();
+		top.build();
+		assertEquals("the same faces, shared between the two", whole.getNbTriangles(), wall.getNbTriangles() + top.getNbTriangles());
+		assertEquals("the notch is in the top too", 0.7f, top.top(0), 1e-6f);
+		for (Vertex v : top.getVertices()) {
+			assertTrue("the top only: no face seen along Y or from below", v.getNormal().getZ() >= 0 && Math.abs(v.getNormal().getY()) < 1e-6f);
+		}
+	}
+
+	@Test
 	public void testTube_halfAndFull() {
 		System.out.println("***** Test Gearbox : tubes *****");
 		Tube full = new Tube(0.1f, 0.2f, 0.5f, 16);

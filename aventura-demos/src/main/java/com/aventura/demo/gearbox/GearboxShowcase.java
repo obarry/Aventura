@@ -73,6 +73,7 @@ import com.aventura.model.light.DirectionalLight;
 import com.aventura.model.light.Lighting;
 import com.aventura.model.light.ShadowFilter;
 import com.aventura.model.perspective.PerspectiveType;
+import com.aventura.model.world.BackgroundGradient;
 import com.aventura.model.world.Element;
 import com.aventura.model.world.World;
 import com.aventura.view.GUIView;
@@ -100,9 +101,15 @@ import com.aventura.view.SwingView;
  *     ({@link com.aventura.model.light.ShadowingLight#setStaticShadowCasters static casters}), and drawn again only when
  *     the gears turn or the gearbox comes apart (invalidateShadowMap()).</li>
  * <li><b>A studio light</b>: a key light that casts the shadows, a rim light from behind that draws the edges of the
- *     teeth, an ambient light; the floor fades into the background through a haze.</li>
+ *     teeth and casts none (setCastShadows(false)), an ambient light; a backdrop in a gradient
+ *     (World.setBackgroundGradient()), into which the floor fades through a haze.</li>
+ * <li><b>Metals</b>: the polished steel of the gears, the turned steel of the shafts, the rings of the bearings reflect
+ *     the studio (Element.setReflectionMap(), with the Fresnel term), sharp or blurred according to their finish; the
+ *     worn paint shines only where it is chipped, scratched or oily (Element.setSpecularMap()).</li>
  * <li><b>Textures that carry their colors</b> ({@link GearboxTextures}): the paint, its primer and the cast iron under
  *     its chips.</li>
+ * <li><b>The edges of a CAD rendering</b> over the shading, and a technical drawing in hidden lines: only the sharp
+ *     edges and the silhouettes (RenderContext.setEdgeAngle()).</li>
  * </ul>
  *
  * <h2>Cameras</h2>
@@ -123,8 +130,10 @@ import com.aventura.view.SwingView;
  * <li>Gears: turn or stop (Space), the speed of the input shaft, the direction, the protection against the
  *     stroboscopic effect (see advanceGears()), and the exploded view (key X), which lifts the shafts out of the
  *     casing.</li>
- * <li>Rendering: the rendering type; the hidden lines of a technical drawing are the Monochrome one.</li>
- * <li>Effects: textures, mipmapping, specular highlights, shadows, soft shadows, rim light, haze.</li>
+ * <li>Rendering: the rendering type; the shading with edges of a CAD software, and the hidden lines of a technical
+ *     drawing.</li>
+ * <li>Effects: textures, mipmapping, specular highlights, reflections, Fresnel term, shadows, soft shadows, rim light,
+ *     backdrop, haze.</li>
  * </ul>
  *
  * <h2>Conventions</h2>
@@ -141,7 +150,12 @@ public class GearboxShowcase {
 
 	static final String TITLE = "Gearbox";
 
-	/** The studio: a dark blue gray background, and the floor fading into it in the distance. */
+	/**
+	 * The studio: a backdrop in a dark blue gray gradient, lighter at the horizon, behind the gearbox, and the floor
+	 * fading into it in the distance. BACKGROUND, between the two, is the color of the World where the gradient is not
+	 * drawn (the backdrop switched off in the Effects menu).
+	 */
+	static final Color BACKGROUND_ZENITH = new Color(22, 24, 30), BACKGROUND_HORIZON = new Color(78, 84, 96);
 	static final Color BACKGROUND = new Color(46, 50, 58);
 	static final Color FLOOR_COLOR = new Color(150, 150, 152);
 	static final float FLOOR_HALF_SIZE = 30f;
@@ -150,19 +164,27 @@ public class GearboxShowcase {
 	/** The key light: warm, from the front left and above; it casts the shadows (azimuth and elevation in degrees). */
 	static final float KEY_AZIMUTH = 235, KEY_ELEVATION = 52, KEY_INTENSITY = 0.9f;
 	static final Color KEY_COLOR = new Color(255, 246, 232);
-	/** The rim light: cool, from behind, lower, draws the edges of the teeth and of the casing. */
+	/** The rim light: cool, from behind, lower, draws the edges of the teeth and of the casing; it casts no shadow. */
 	static final float RIM_AZIMUTH = 60, RIM_ELEVATION = 30, RIM_INTENSITY = 0.45f;
 	static final Color RIM_COLOR = new Color(200, 216, 255);
 	static final float AMBIENT_INTENSITY = 0.32f;
 	static final Color AMBIENT_COLOR = new Color(196, 204, 220);
 	/**
-	 * The sizes of the shadow maps. They are drawn again at each image while the gears turn: their cost is paid at every
-	 * image, unlike in the other demos, where the maps are kept. 1024 pixels over the stage (2.4 m of floor, see
+	 * The size of the shadow map of the key light. It is drawn again at each image while the gears turn: its cost is paid
+	 * at every image, unlike in the other demos, where the maps are kept. 1024 pixels over the stage (2.4 m of floor, see
 	 * STAGE_FLOOR_HALF_SIZE) give texels of about 2.3 mm, enough for the shadows of the teeth; 2048 pixels over 3.6 m
-	 * cost 25 ms more per image (see GEARBOX.md, Performance). The rim light, from behind, hardly shows its shadows: its
-	 * map is the smallest that does not alias.
+	 * cost 25 ms more per image (see GEARBOX.md, Performance).
 	 */
-	static final int KEY_SHADOW_MAP_SIZE = 1024, RIM_SHADOW_MAP_SIZE = 512;
+	static final int KEY_SHADOW_MAP_SIZE = 1024;
+
+	/**
+	 * The edges of the CAD rendering and of the technical drawing: those between faces at more than EDGE_ANGLE degrees
+	 * (the tips of the teeth, the corners of the casing, not the facets of the round surfaces), and the silhouettes. Thin
+	 * and dark gray over the shading, as in a CAD software; black on light gray faces in the drawing.
+	 */
+	static final float EDGE_ANGLE = 30;
+	static final Color CAD_EDGE_COLOR = new Color(28, 30, 34), DRAWING_EDGE_COLOR = new Color(20, 20, 22);
+	static final Color DRAWING_FACE_COLOR = new Color(232, 232, 228);
 	/**
 	 * Half the size of the floor in the stage, the part of the World the shadow maps cover: the gearbox and its shadows on
 	 * the floor (they go up to about 1 m from the center, with the key light at 52 degrees). The smaller, the finer the
@@ -230,6 +252,30 @@ public class GearboxShowcase {
 		}
 	}
 
+	/**
+	 * The renderings of the Rendering menu: a rendering type of the engine, with or without the edges drawn over it
+	 * (see setRendering()).
+	 */
+	public enum Rendering {
+		LINES("Lines (every triangle)", RenderingType.LINE, false),
+		MONOCHROME("Monochrome (hidden lines, every triangle)", RenderingType.MONOCHROME, false),
+		DRAWING("Technical drawing (hidden lines, sharp edges)", RenderingType.MONOCHROME, true),
+		UNLIT("Unlit", RenderingType.UNLIT, false),
+		FLAT("Flat", RenderingType.FLAT, false),
+		SHADING("Shading", RenderingType.INTERPOLATE, false),
+		CAD("Shading with edges (CAD)", RenderingType.INTERPOLATE, true);
+
+		final String label;
+		final RenderingType type;
+		final boolean edges;
+
+		Rendering(String label, RenderingType type, boolean edges) {
+			this.label = label;
+			this.type = type;
+			this.edges = edges;
+		}
+	}
+
 	// ****************************************************************************************************************
 	// ***** Fields
 	// ****************************************************************************************************************
@@ -239,6 +285,7 @@ public class GearboxShowcase {
 	GearboxTextures textures;
 	Gearbox gearbox;
 	Element stage;             // The gearbox and the floor around it: what the shadow maps cover
+	java.util.List<Element> outerFloor = new java.util.ArrayList<Element>(); // The floor around the stage
 	DirectionalLight keyLight, rimLight;
 	Lighting lighting;
 	boolean rimLightOn = true;
@@ -256,10 +303,12 @@ public class GearboxShowcase {
 	Map<CameraMode, JRadioButtonMenuItem> cameraItems = new EnumMap<CameraMode, JRadioButtonMenuItem>(CameraMode.class);
 	Map<Float, JRadioButtonMenuItem> fieldOfViewItems = new java.util.LinkedHashMap<Float, JRadioButtonMenuItem>();
 	ButtonGroup fieldOfViewGroup = new ButtonGroup();
-	JCheckBoxMenuItem turningItem, textureItem, mipmappingItem, specularItem, shadowsItem, softShadowsItem, rimItem, hazeItem;
+	JCheckBoxMenuItem turningItem, textureItem, mipmappingItem, specularItem, reflectionsItem, fresnelItem, shadowsItem, softShadowsItem, rimItem,
+			backdropItem, hazeItem;
 	long lastRenderNanos;
 
 	CameraMode cameraMode = CameraMode.HELICOPTER;
+	Rendering rendering = Rendering.SHADING;
 	float fieldOfView = DEFAULT_FIELD_OF_VIEW;
 
 	/** The clock of each animation, in seconds: the flight of the helicopter, the swing of the close-up. */
@@ -337,14 +386,17 @@ public class GearboxShowcase {
 	// ****************************************************************************************************************
 
 	/**
-	 * The World: the gearbox standing on a large floor, on a dark background, and a haze of the color of the background
-	 * in which the floor fades: the studio has no visible walls. The gearbox and the part of the floor where its shadows
-	 * fall are gathered in an Element, the stage, that the shadow maps cover (see createLighting()).
+	 * The World: the gearbox standing on a large floor, before a backdrop in a gradient, dark above, lighter at the
+	 * horizon, and a haze in which the floor fades: the studio has no visible walls. The haze has no color of its own: it
+	 * takes, for each pixel, the color of the backdrop behind it, so that the floor melts into the backdrop without a
+	 * line at the horizon. The gearbox and the part of the floor where its shadows fall are gathered in an Element, the
+	 * stage, that the shadow map covers (see createLighting()).
 	 */
 	World createWorld() {
 		World world = new World("gearbox");
 		world.setBackgroundColor(BACKGROUND);
-		atmosphere = new Atmosphere(new Haze(HAZE_VISIBILITY).setColor(BACKGROUND).setModel(Haze.Model.EXPONENTIAL));
+		world.setBackgroundGradient(new BackgroundGradient(BACKGROUND_ZENITH, BACKGROUND_HORIZON, BACKGROUND_HORIZON));
+		atmosphere = new Atmosphere(new Haze(HAZE_VISIBILITY).setModel(Haze.Model.EXPONENTIAL));
 		world.setAtmosphere(atmosphere);
 
 		textures = new GearboxTextures();
@@ -355,10 +407,11 @@ public class GearboxShowcase {
 		float inner = STAGE_FLOOR_HALF_SIZE, outer = FLOOR_HALF_SIZE;
 		stage.addElement(floor(-inner, -inner, inner, inner));
 		world.addElement(stage);
-		world.addElement(floor(-outer, -outer, outer, -inner));
-		world.addElement(floor(-outer, inner, outer, outer));
-		world.addElement(floor(-outer, -inner, -inner, inner));
-		world.addElement(floor(inner, -inner, outer, inner));
+		outerFloor.add(floor(-outer, -outer, outer, -inner));
+		outerFloor.add(floor(-outer, inner, outer, outer));
+		outerFloor.add(floor(-outer, -inner, -inner, inner));
+		outerFloor.add(floor(inner, -inner, outer, inner));
+		for (Element part : outerFloor) world.addElement(part);
 
 		System.out.println("********* Building World");
 		world.build();
@@ -384,12 +437,12 @@ public class GearboxShowcase {
 	 *     floor, which would spread its pixels over 60 m. The tighter the stage, the smaller the map can be for the same
 	 *     sharpness: this matters here, where the map is drawn again at each image while the gears turn;</li>
 	 * <li>the rim light, from behind and lower, cool and weaker: it lights the edges that the camera sees from the front,
-	 *     the tips of the teeth, the top of the casing, and separates the gearbox from the background. Like every
-	 *     DirectionalLight it casts shadows, which it hardly needs: the engine has no switch to turn them off yet (backlog
-	 *     §3, castShadows), so its map is small;</li>
+	 *     the tips of the teeth, the top of the casing, and separates the gearbox from the background. It casts no shadow
+	 *     (setCastShadows(false)): from behind, its shadows would hardly show, and its map cost as much as the key
+	 *     light's, being drawn again at each image while the gears turn (see GEARBOX.md, Performance);</li>
 	 * <li>an ambient light, which keeps the shadows from going black.</li>
 	 * </ul>
-	 * The shadow casters are declared static: the maps are kept from one image to the next, and drawn again only when the
+	 * The shadow casters are declared static: the map is kept from one image to the next, and drawn again only when the
 	 * gearbox moves (see gearboxMoved()), not when only the camera does.
 	 */
 	Lighting createLighting() {
@@ -402,10 +455,7 @@ public class GearboxShowcase {
 
 		rimLight = new DirectionalLight(lightDirection(RIM_AZIMUTH, RIM_ELEVATION), RIM_INTENSITY);
 		rimLight.setLightColor(RIM_COLOR);
-		rimLight.setShadowingElement(stage);
-		rimLight.setShadowMapSize(RIM_SHADOW_MAP_SIZE);
-		rimLight.setShadowFilter(ShadowFilter.PCF_3X3);
-		rimLight.setStaticShadowCasters(true);
+		rimLight.setCastShadows(false);
 
 		AmbientLight ambient = new AmbientLight(AMBIENT_INTENSITY);
 		ambient.setLightColor(AMBIENT_COLOR);
@@ -424,10 +474,9 @@ public class GearboxShowcase {
 				(float) -Math.sin(elevation));
 	}
 
-	/** Tells the lights that the gearbox has moved: their shadow maps must be drawn again. */
+	/** Tells the key light that the gearbox has moved: its shadow map must be drawn again. */
 	void gearboxMoved() {
 		keyLight.invalidateShadowMap();
-		rimLight.invalidateShadowMap();
 	}
 
 	// ****************************************************************************************************************
@@ -447,15 +496,48 @@ public class GearboxShowcase {
 		return pContext;
 	}
 
-	/** Smooth shading, textures with mipmapping, shadows, the haze; no halo for the lights, which are not in view. */
+	/**
+	 * Smooth shading, textures with mipmapping, shadows, the reflections of the metals with their Fresnel term, the haze;
+	 * no halo for the lights, which are not in view. The edges are set by setRendering().
+	 */
 	public static RenderContext createRenderContext() {
 		RenderContext rContext = new RenderContext(RenderContext.RENDER_STANDARD_INTERPOLATE);
 		rContext.setTextureProcessing(true);
 		rContext.setMipmapping(true);
 		rContext.setShadowing(true);
+		rContext.setReflections(true);
+		rContext.setFresnel(true);
 		rContext.setAtmosphere(true);
 		rContext.setLightGlow(false);
 		return rContext;
+	}
+
+	/**
+	 * Sets one of the renderings of the Rendering menu: its rendering type, and the edges over it. In the CAD rendering,
+	 * thin dark edges over the shading; in the technical drawing, black edges on faces of a single light gray
+	 * (RenderingType.MONOCHROME: the faces only hide what is behind them). Elsewhere, no edges but those of every
+	 * triangle, as they are made: in the Lines, and in the Monochrome rendering, the hidden lines of the engine as they
+	 * are, the faces of the color of the background, the edges of the color of the Elements.
+	 *
+	 * <p>With the edges, the floor around the stage is taken out of the World: its parts meet in lines that cross the
+	 * floor, edges of the parts that a drawing should not show. The floor of the stage stays, a plate under the gearbox.
+	 *
+	 * <p>The edges are drawn by the rendering thread alone (see RenderEngine.rasterize()): with them the image is shared
+	 * between the cores no more, and costs more.
+	 */
+	public void setRendering(Rendering rendering) {
+		this.rendering = rendering;
+		world.getElements().removeAll(outerFloor);
+		if (!rendering.edges) world.getElements().addAll(outerFloor);
+		rContext.setRenderingType(rendering.type);
+		rContext.setRenderingLines(rendering.edges && rendering.type != RenderingType.MONOCHROME);
+		rContext.setEdgeAngle(rendering.edges ? EDGE_ANGLE : 0); // 0: every edge of every triangle
+		rContext.setEdgeColor(rendering == Rendering.DRAWING ? DRAWING_EDGE_COLOR : rendering == Rendering.CAD ? CAD_EDGE_COLOR : null);
+		rContext.setMonochromeColor(rendering == Rendering.DRAWING ? DRAWING_FACE_COLOR : null);
+	}
+
+	public Rendering getRendering() {
+		return rendering;
 	}
 
 	/** The distance from the eye at which a view plane of the given width sees the given field of view (see StarshipInterior). */
@@ -714,18 +796,17 @@ public class GearboxShowcase {
 		JMenu menu = new JMenu("Rendering");
 		menu.setMnemonic(KeyEvent.VK_R);
 		ButtonGroup group = new ButtonGroup();
-		addRenderingItem(menu, group, "Lines", RenderingType.LINE);
-		addRenderingItem(menu, group, "Hidden lines (Monochrome)", RenderingType.MONOCHROME);
-		addRenderingItem(menu, group, "Unlit", RenderingType.UNLIT);
-		addRenderingItem(menu, group, "Flat", RenderingType.FLAT);
-		addRenderingItem(menu, group, "Shading", RenderingType.INTERPOLATE);
+		for (Rendering r : Rendering.values()) {
+			addRenderingItem(menu, group, r);
+			if (r == Rendering.DRAWING) menu.addSeparator();
+		}
 		return menu;
 	}
 
-	private void addRenderingItem(JMenu menu, ButtonGroup group, String label, RenderingType type) {
-		JRadioButtonMenuItem item = new JRadioButtonMenuItem(label, rContext.getRenderingType() == type);
+	private void addRenderingItem(JMenu menu, ButtonGroup group, Rendering r) {
+		JRadioButtonMenuItem item = new JRadioButtonMenuItem(r.label, rendering == r);
 		item.addActionListener(e -> {
-			rContext.setRenderingType(type);
+			setRendering(r);
 			updateEffectsMenu();
 			if (!animating) render();
 		});
@@ -739,15 +820,14 @@ public class GearboxShowcase {
 		textureItem = addEffectItem(menu, "Textures", rContext.isTextureProcessing(), on -> rContext.setTextureProcessing(on));
 		mipmappingItem = addEffectItem(menu, "Mipmapping", rContext.isMipmapping(), on -> rContext.setMipmapping(on));
 		specularItem = addEffectItem(menu, "Specular highlights", lighting.hasSpecular(), on -> lighting.setSpecularLight(on));
+		reflectionsItem = addEffectItem(menu, "Reflections of the metals", rContext.isReflections(), on -> rContext.setReflections(on));
+		fresnelItem = addEffectItem(menu, "Fresnel term", rContext.isFresnel(), on -> rContext.setFresnel(on));
 		menu.addSeparator();
 		shadowsItem = addEffectItem(menu, "Shadows", rContext.isShadowing(), on -> rContext.setShadowing(on));
-		softShadowsItem = addEffectItem(menu, "Soft shadows", true, on -> {
-			ShadowFilter filter = on ? ShadowFilter.PCF_3X3 : ShadowFilter.HARD;
-			keyLight.setShadowFilter(filter);
-			rimLight.setShadowFilter(filter);
-		});
+		softShadowsItem = addEffectItem(menu, "Soft shadows", true, on -> keyLight.setShadowFilter(on ? ShadowFilter.PCF_3X3 : ShadowFilter.HARD));
 		rimItem = addEffectItem(menu, "Rim light", rimLightOn, this::setRimLight);
 		menu.addSeparator();
+		backdropItem = addEffectItem(menu, "Backdrop (gradient)", world.getBackgroundGradient() != null, this::setBackdrop);
 		hazeItem = addEffectItem(menu, "Haze", atmosphere.isHaze(), on -> atmosphere.setHaze(on));
 		return menu;
 	}
@@ -771,6 +851,8 @@ public class GearboxShowcase {
 		textureItem.setEnabled(lit || type == RenderingType.UNLIT);
 		mipmappingItem.setEnabled(textureItem.isEnabled() && textureItem.isSelected());
 		specularItem.setEnabled(lit);
+		reflectionsItem.setEnabled(lit);
+		fresnelItem.setEnabled(lit && reflectionsItem.isSelected());
 		shadowsItem.setEnabled(lit);
 		softShadowsItem.setEnabled(lit && shadowsItem.isSelected());
 		rimItem.setEnabled(lit);
@@ -791,6 +873,11 @@ public class GearboxShowcase {
 	public void setRimLight(boolean on) {
 		rimLightOn = on;
 		rimLight.setEnabled(on);
+	}
+
+	/** Shows the backdrop in a gradient, or the flat BACKGROUND color behind the gearbox. */
+	public void setBackdrop(boolean on) {
+		world.setBackgroundGradient(on ? new BackgroundGradient(BACKGROUND_ZENITH, BACKGROUND_HORIZON, BACKGROUND_HORIZON) : null);
 	}
 
 	// ****************************************************************************************************************

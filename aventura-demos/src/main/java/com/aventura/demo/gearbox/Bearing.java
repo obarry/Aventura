@@ -69,11 +69,18 @@ import com.aventura.model.world.Vertex;
  */
 public class Bearing extends Element {
 
-	public static final Color RING_COLOR = new Color(176, 180, 186);
+	/**
+	 * The ground steel of the rings and the rollers: darker than a plastic, as most of what a metal shows is what it
+	 * reflects, here the studio, a little blurred on the rings, sharp on the polished rollers (see Shaft.STEEL). The cage
+	 * does not reflect: its windows, dark in its texture, would reflect as much as its bars.
+	 */
+	public static final Color RING_COLOR = new Color(132, 136, 142);
 	public static final Color RING_SPECULAR = new Color(235, 235, 235);
 	public static final float RING_SHININESS = 60;
-	public static final Color ROLLER_COLOR = new Color(168, 172, 180);
+	public static final float RING_REFLECTIVITY = 0.5f, RING_BLUR = 1f;
+	public static final Color ROLLER_COLOR = new Color(124, 128, 136);
 	public static final float ROLLER_SHININESS = 80;
+	public static final float ROLLER_REFLECTIVITY = 0.55f, ROLLER_BLUR = 0.5f;
 
 	/** The radial thickness of each ring, as a fraction of the space between the bore and the outside. */
 	static final float RING_THICKNESS = 0.22f;
@@ -114,6 +121,7 @@ public class Bearing extends Element {
 			ring.setColor(RING_COLOR);
 			ring.setSpecularColor(RING_SPECULAR);
 			ring.setSpecularExp(RING_SHININESS);
+			ring.setReflectionMap(textures.studio, RING_REFLECTIVITY, RING_BLUR);
 			addElement(ring);
 		}
 
@@ -131,6 +139,7 @@ public class Bearing extends Element {
 		ends.setColor(ROLLER_COLOR);
 		ends.setSpecularColor(RING_SPECULAR);
 		ends.setSpecularExp(ROLLER_SHININESS);
+		ends.setReflectionMap(textures.studio, ROLLER_REFLECTIVITY, ROLLER_BLUR);
 		cage.addElement(ends);
 		addElement(cage);
 	}

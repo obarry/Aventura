@@ -29,19 +29,23 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.awt.Color;
 import java.awt.image.BufferedImage;
 
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import com.aventura.context.RenderContext.RenderingType;
 import com.aventura.model.light.DirectionalLight;
+import com.aventura.model.texture.Texture;
+import com.aventura.model.world.Element;
 import com.aventura.model.world.GeometryStatistics;
 import com.aventura.view.ImageView;
 
 /**
  * Tests of the GearboxShowcase demo: its scene (built once for all the tests), the cameras, the animation of the gears
- * and of the exploded view, the shadow maps kept while only the camera moves, and renderings without a window, in a
- * small ImageView.
+ * and of the exploded view, the shadow maps kept while only the camera moves, the materials of the metals and of the
+ * paint, the renderings of the Rendering menu, and renderings without a window, in a small ImageView.
  *
  * @since Nov 2026
  */
@@ -153,6 +157,114 @@ public class TestGearboxShowcase {
 		assertTrue("the shafts are out", demo.getGearbox().getIntermediate().getOffset().getZ() > 1);
 		demo.setGears(0, 0);
 		assertEquals(0, demo.getGearbox().getIntermediate().getOffset().length(), 0);
+	}
+
+	@Test
+	public void testRimLight_castsNoShadow() {
+		System.out.println("***** Test GearboxShowcase : the rim light casts no shadow *****");
+		assertTrue(demo.keyLight.isCastShadows());
+		assertFalse(demo.rimLight.isCastShadows());
+		demo.setGears(0.2f, 0);
+		demo.renderImage();
+		assertTrue(demo.keyLight.getDrawnShadowMapFaces() > 0);
+		assertEquals("no map drawn for the rim light", 0, demo.rimLight.getDrawnShadowMapFaces());
+		demo.setGears(0, 0);
+	}
+
+	@Test
+	public void testMaterials_metalsReflectThePaintShinesWhereWorn() {
+		System.out.println("***** Test GearboxShowcase : the materials *****");
+		Texture studio = demo.textures.studio;
+		for (HelicalGear gear : demo.getGearbox().getGears()) {
+			assertEquals("the gears reflect the studio", studio, gear.getReflectionMap());
+			assertTrue(gear.getReflectivity() > 0.3f);
+		}
+		int painted = 0, joints = 0;
+		for (Element e : demo.getGearbox().getCasing().getSubElements()) {
+			if (e.getName().startsWith("joint face")) { // The Elements are named with a number after their name
+				joints++;
+				assertEquals("the machined joint plane: no specular map of the paint", null, e.getSpecularMap());
+				assertEquals(studio, e.getReflectionMap());
+			} else if (e.getSpecularMap() != null) {
+				painted++;
+				assertEquals(demo.textures.paintSpecular, e.getSpecularMap());
+			}
+		}
+		assertEquals("the joint plane on the long walls, the end walls and their flanges", 8, joints);
+		assertTrue(painted > 10);
+	}
+
+	@Test
+	public void testPaintSpecular_followsTheChips() {
+		System.out.println("***** Test GearboxShowcase : the specular map of the paint *****");
+		Texture paint = demo.textures.paint, specular = demo.textures.paintSpecular;
+		int matte = 0, bare = 0;
+		for (int y = 0; y < GearboxTextures.PAINT_SIZE; y++) {
+			for (int x = 0; x < GearboxTextures.PAINT_SIZE; x++) {
+				Color color = paint.getColor(x, y);
+				int shine = specular.getColor(x, y).getRed();
+				boolean blue = color.getBlue() > color.getRed() + 40; // The blue paint, not chipped
+				boolean iron = Math.abs(color.getRed() - color.getBlue()) < 8 && color.getRed() > 90; // The bare cast iron
+				if (blue && shine < 0.5f * 255) matte++;
+				if (blue && shine > 0.6f * 255) matte -= 1000;
+				if (iron && shine > 0.8f * 255) bare++;
+			}
+		}
+		assertTrue("the paint is matte", matte > 40000);
+		assertTrue("the bare cast iron of the chips shines", bare > 20);
+	}
+
+	@Test
+	public void testStudio_agreesWithTheScene() {
+		System.out.println("***** Test GearboxShowcase : the environment map of the studio *****");
+		Texture studio = demo.textures.studio;
+		int w = GearboxTextures.STUDIO_WIDTH, h = GearboxTextures.STUDIO_HEIGHT;
+		// The key light comes from its azimuth and elevation: its soft box is there, and bright
+		int keyX = Math.round((GearboxShowcase.KEY_AZIMUTH > 180 ? GearboxShowcase.KEY_AZIMUTH - 360 : GearboxShowcase.KEY_AZIMUTH) / 360f * w + w / 2f);
+		int keyY = Math.round((90 - GearboxShowcase.KEY_ELEVATION) / 180f * h);
+		assertTrue("the soft box of the key light", studio.getColor(keyX, keyY).getRed() > 240);
+		// At the horizon, the backdrop; straight up, the top of the gradient; below, the dark floor
+		Color horizon = studio.getColor(w / 4, h / 2 - 1);
+		assertEquals(GearboxShowcase.BACKGROUND_HORIZON.getRed(), horizon.getRed(), 4);
+		assertEquals(GearboxShowcase.BACKGROUND_ZENITH.getRed(), studio.getColor(0, 0).getRed(), 4);
+		assertTrue(studio.getColor(w / 4, h - 1).getRed() < 60);
+	}
+
+	@Test
+	public void testRenderings_edgesAndFloor() {
+		System.out.println("***** Test GearboxShowcase : the renderings of the Rendering menu *****");
+		int elements = demo.getWorld().getElements().size();
+		demo.setRendering(GearboxShowcase.Rendering.CAD);
+		assertEquals(RenderingType.INTERPOLATE, demo.getRenderContext().getRenderingType());
+		assertTrue(demo.getRenderContext().isRenderingLines());
+		assertEquals(GearboxShowcase.CAD_EDGE_COLOR, demo.getRenderContext().getEdgeColor());
+		assertEquals("the floor around the stage taken out", elements - 4, demo.getWorld().getElements().size());
+		demo.showHelicopterAt(0);
+		demo.renderImage();
+		demo.setRendering(GearboxShowcase.Rendering.DRAWING);
+		assertEquals(RenderingType.MONOCHROME, demo.getRenderContext().getRenderingType());
+		assertEquals(GearboxShowcase.DRAWING_FACE_COLOR, demo.getRenderContext().getMonochromeColor());
+		demo.renderImage();
+		assertTrue("light faces", meanBrightness(view.getImageView()) > 100);
+		assertEquals(GearboxShowcase.EDGE_ANGLE, demo.getRenderContext().getEdgeAngle(), 0);
+		demo.setRendering(GearboxShowcase.Rendering.MONOCHROME);
+		assertEquals("every triangle", 0, demo.getRenderContext().getEdgeAngle(), 0);
+		assertEquals(null, demo.getRenderContext().getMonochromeColor());
+		assertEquals("the whole floor", elements, demo.getWorld().getElements().size());
+		demo.setRendering(GearboxShowcase.Rendering.SHADING);
+		assertFalse(demo.getRenderContext().isRenderingLines());
+		assertEquals(null, demo.getRenderContext().getEdgeColor());
+		assertEquals("the floor back", elements, demo.getWorld().getElements().size());
+	}
+
+	@Test
+	public void testBackdrop() {
+		System.out.println("***** Test GearboxShowcase : the backdrop *****");
+		assertTrue(demo.getWorld().getBackgroundGradient() != null);
+		demo.setBackdrop(false);
+		assertEquals(null, demo.getWorld().getBackgroundGradient());
+		demo.setBackdrop(true);
+		assertTrue(demo.getWorld().getBackgroundGradient() != null);
 	}
 
 	@Test
