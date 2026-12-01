@@ -1297,3 +1297,10 @@ aux deux tiers séquentiel.
 principale, `GearboxShowcase` pour la géométrie des passes d'ombre (son monde se construit sans fenêtre, voir
 `TestGearboxShowcase`). Dans la feuille de route du §12.3, R9 (élimination des faces) se fait avec l'étape 1 (R1,
 élimination, même règle : supprimer le travail avant de le partager), et MT5 reste à l'étape 2, désormais justifiée.
+
+**Mise à jour (décembre 2026).** N8 est fait, sur `features` : `ShadowingLight.setCastShadows(false)` (voir DESIGN.md §6,
+Light types). `GearboxShowcase` l'utilisera pour son contre-jour lors de la mise à jour de la démo. R9 et MT5 restent à
+faire, sur `perf-multithreading`. Une constatation du même travail : une liste de dessin avec des arêtes
+(`setRenderingLines(true)`, ou `MONOCHROME`) est rastérisée par le seul thread de rendu, faces comprises (voir BACKLOG
+§5) : les arêtes testées en profondeur écrivent leurs pixels directement et pourraient elles aussi être dessinées par
+bandes.

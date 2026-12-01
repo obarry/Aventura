@@ -293,7 +293,7 @@ sequenceDiagram
     App->>RE: render()
     RE->>RE: viewProjection.refresh()
     RE->>W: worldProject()
-    RE->>V: initView() · clear Z-buffer
+    RE->>V: initView() · background gradient · clear Z-buffer
     opt shadows enabled (FLAT, INTERPOLATE)
         loop each shadowing light
             RE->>SL: initShadowing(perspective, camera, world)
@@ -339,7 +339,7 @@ flowchart TD
     N2 --> MAT
     U1 --> RAST
     MAT --> RAST[TriangleRasterizer.rasterize]
-    RAST --> EDG[MONOCHROME, or UNLIT with lines:<br/>depth-tested edges]
+    RAST --> EDG[MONOCHROME, or lines on:<br/>depth-tested edges<br/>all, or sharp + silhouettes]
 ```
 
 ---
@@ -387,11 +387,14 @@ classDiagram
       +specularExponent()
       +ambientReflectivity()
       +emissionAt(Fragment)
+      +hasReflection()
+      +accumulateReflection(Fragment, N, V, out)
     }
     class AbstractMaterial {
       <<abstract>>
-      specular, ambient, emission
+      specular, specular map, ambient, emission, reflection
       #read(Texture, Fragment)
+      +environment(map, direction)$
     }
     TriangleRasterizer --> ZBuffer : depth test
     TriangleRasterizer --> Fragment : fills
@@ -464,9 +467,12 @@ classDiagram
 ```
 
 The role of a map is not its class but the place where it is put, as in glTF or OpenGL: the same
-`Texture` gives the colour of a surface (`Triangle.setTexture()`, read by `TexturedMaterial`) or the
-light it emits (`Element.setEmissionMap()`, read by `AbstractMaterial.emissionAt()`). Both are read
-by the same `AbstractMaterial.read()`, at the same texture coordinates.
+`Texture` gives the colour of a surface (`Triangle.setTexture()`, read by `TexturedMaterial`), the
+light it emits (`Element.setEmissionMap()`, read by `AbstractMaterial.emissionAt()`), the strength of
+its highlights (`Element.setSpecularMap()`, read by `AbstractMaterial.specularColorAt()`), or what it
+reflects (`Element.setReflectionMap()`, read by `AbstractMaterial.accumulateReflection()`). The first
+three are read by the same `AbstractMaterial.read()`, at the same texture coordinates; the reflection
+map is read in a direction (§6, Metals).
 
 **Emission.** A surface may emit light by itself (`Element.setEmissionColor()`,
 `setEmissionMap()`, overridden per `Triangle`, inherited by the sub-elements like the colour). The
@@ -475,6 +481,19 @@ interpolates the texture coordinates of a triangle that has an emission map even
 `ShadingConsumer` adds `Material.emissionAt()` after the lights (`E` in §6): a screen glows in the
 dark and in the shadows. The emission lights nothing else, and is not drawn by the `UNLIT` and
 `MONOCHROME` types, whose base colour is already shown at full brightness.
+
+**Specular map** (December 2026). `Element.setSpecularMap()` multiplies the specular colour of a surface
+texel by texel: black, no highlight, white, the full specular colour. A worn painted casing is matte
+where it is painted and shiny where it is chipped, the joints of a wall do not shine like its stones.
+The `RenderEngine` gives it to the material (`AbstractMaterial.setSpecularMap()`), which reads it in
+`specularColorAt()`, the hook that `Lighting` already called for each light: nothing else changed in the
+shading. Like the emission it is inherited by the sub-elements, it needs texture coordinates and the
+textures on, and it also scales the reflection (§6): what does not shine does not reflect either.
+
+**What a surface inherits** (`SurfaceInheritance`, package `engine`). The emission, the specular map and the
+reflection are passed down the tree of Elements by the geometry stage in one immutable object, like the
+colour: each is given by the nearest Element that sets it. A new object is made only where an Element sets
+something; the other Elements share the one of their parent.
 
 **Wrap mode** (`Texture.setWrapMode()`). Texture coordinates are not limited to [0, 1]: what a
 texture shows beyond is its wrap mode. `CLAMP` (the default): its border texels go on. `REPEAT`:
@@ -523,6 +542,8 @@ K  =  D·T·A                                  ambient
     + Σᵢ  Cᵢ · D·T · max(0, N·Lᵢ)            diffuse, per light i
     + Σᵢ  Cᵢ · S  · max(0, Rᵢ·V)ⁿ            specular, per light i
                                              with Rᵢ = 2(N·Lᵢ)N − Lᵢ
+    + Env(R) · S · F                         reflection of the environment (metals)
+                                             with R = 2(N·V)N − V, F = F0 + (1 − F0)(1 − N·V)⁵
     + E                                      emission, whatever the lights and the shadows
 ```
 
@@ -532,7 +553,9 @@ K  =  D·T·A                                  ambient
 | `A` | Ambient light colour | `AmbientLight` |
 | `Cᵢ` | Light colour × intensity at that point | `Light.getLightColorAtPoint()` |
 | `N`, `Lᵢ`, `V` | Normal, direction to light, direction to eye | `Fragment`, `Light`, `Camera` |
-| `S`, `n` | Specular colour and exponent | `Material` |
+| `S`, `n` | Specular colour (× specular map) and exponent | `Material.specularColorAt()` |
+| `Env`, `F0` | Environment map (equirectangular) and reflectivity face on | `Element.setReflectionMap()` |
+| `F` | Fresnel term (Schlick), `F0` without it (`RenderContext.setFresnel(false)`) | `AbstractMaterial.accumulateReflection()` |
 | `E` | Light emitted by the surface: emission colour × emission map | `Material.emissionAt()` |
 
 ```mermaid
@@ -555,6 +578,40 @@ flowchart LR
 Specular has two switches: a global one on `Lighting` (a "fast mode") and a per-surface one
 (`specularExponent > 0`). Both must be on.
 
+### Metals: reflection of the environment and Fresnel term
+
+Phong describes a plastic: a material coloured in its mass, which diffuses the light in its own colour and
+reflects a little of it, in white, at its surface: a highlight where a light is mirrored, a diffuse colour
+everywhere else. A metal does the opposite: almost nothing is diffused, everything is reflected at the surface,
+tinted by the metal. What is seen on a polished steel is its surroundings, in mirror. Lit by a few lights only, a
+"metal" has its highlights and a gray diffuse colour everywhere else: it looks like a gray plastic.
+
+`Element.setReflectionMap(map, reflectivity [, blur])` (December 2026) adds what the surface reflects, after the
+lights (Blinn and Newell, 1976):
+
+1. **The direction of the reflection** of the eye on the surface: `R = 2(N·V)N − V`, with `V` towards the eye.
+2. **The environment seen in that direction**, in an **equirectangular** map, a panorama: its longitude around Z
+   gives `u = 0.5 + atan2(Ry, Rx) / 2π`, its latitude `v = 0.5 − asin(Rz/|R|) / π`, the zenith at the top of the
+   map (`AbstractMaterial.environment()`). `v` is kept between the centres of the first and the last rows: in
+   `REPEAT` mode, the bilinear filter would otherwise blend the zenith with the nadir.
+3. **The Fresnel term** (Schlick, 1994): `F = F0 + (1 − F0)(1 − N·V)⁵`. Every surface reflects more at grazing
+   angles: `F0`, the reflectivity given, is the reflection seen face on (polished steel about 0.5 to 0.6, a varnish
+   0.04); it rises to 1 at the silhouettes. Switched off (`RenderContext.setFresnel(false)`), `F = F0`.
+4. **Tinted by the specular colour**, and its map: a gold reflects in yellow, a chip of bare metal where the paint
+   does not.
+5. **Blurred for a rough metal**: `blur` is a level of the mipmaps of the map, read with
+   `Texture.getInterpolatedColor(u, v, log2PixelSize)` (the size of pixel that gives that level, §5): 0 for a
+   mirror, 2 to 3 for a machined metal. The mipmaps are built by the geometry stage, once.
+
+The environment is supposed to be far away: the same for every point, not shadowed, and the Elements do not reflect
+each other (no ray tracing). It costs one texture read per pixel, an `atan2` and an `asin`, only on the reflective
+surfaces; `RenderContext.setReflections(false)` switches all of them off. Drawn by `FLAT` (a normal per face, a flat
+mirror) and `INTERPOLATE` (per pixel). Tested by `TestMetalMaterials` (unit tests) and shown by the visual test program `TestMetalsAndEdges`.
+
+What a metal needs then is in its material: a dark diffuse colour (it diffuses little), a light specular colour
+(its tint), a reflectivity. The next steps (backlog): bump and normal maps, anisotropic highlights for the turned
+and brushed metals, and a physically based model (Cook-Torrance), which needs colours beyond white (HDR).
+
 ### Light types
 
 | Light | Direction `L` | Intensity at a point | Shadows |
@@ -573,6 +630,12 @@ switched off is not freed: with static shadow casters (`setStaticShadowCasters()
 reuses it if neither the light nor its shadowing box moved. Tested by `TestLightEnabled`. The `StarshipInterior` demo
 keeps 3 of its 42 lights on, chosen before each image by the `LightBudget` of the demos (see
 [STARSHIP_INTERIOR.md](STARSHIP_INTERIOR.md#the-light-budget)).
+
+**A light without shadows** (December 2026). `ShadowingLight.setCastShadows(false)` keeps a light lighting but
+takes it out of the shadows: `RenderEngine` draws no shadow map for it and `ShadingConsumer` reads none. The fill and
+rim lights of a studio, whose shadows would hardly show, or many small lights, cost then only their shading. The
+`GearboxShowcase` demo, whose casters move at every image, saves this way the second shadow pass of its rim light
+(performance audit, N8). Tested by `TestCastShadows`: no light casting is the same image as no shadows at all.
 
 The two attenuation laws, for a light with `maxDistance = 10` and a spot with inner half-angle
 10° and outer half-angle 30°:
@@ -739,6 +802,9 @@ with the haze color, `c = c + (haze - c) · f(distance)`. Three points of the de
   to far, so there is no `exp()` per pixel.
 - **The haze color** is by default the background color of the `World`, so that the far objects melt into the sky
   without a visible edge; a background that is not a sky (black) needs `Haze.setColor()`.
+- **With a background gradient** (`World.setBackgroundGradient()`, December 2026) and no color of its own, the haze
+  takes for each pixel the color of the gradient behind it, in its direction (`BackgroundGradient.rgbAt()`): the far
+  objects melt into the part of the background they stand against, the light horizon or the darker floor of a studio.
 
 The pixels are read and written directly in the back buffer (`GUIView.getBackPixels()`, implemented by `ImageView`;
 a view that does not give access to its pixels is skipped), by rows that are independent of each other, so they are
@@ -767,6 +833,14 @@ ray marching, so the image does not depend on any sampling, a camera inside the 
 cost is a few multiplications and a square root per pixel. A fog is only looked for in the rectangle where its
 bounding cube projects when the cube is entirely in front of the eye (the whole image otherwise), so a small distant
 bank costs almost nothing. The rows are independent and computed by several threads, with the same image.
+
+**The background gradient** (`World.setBackgroundGradient(zenith, horizon, nadir)`, December 2026). Instead of a flat
+color, the background is a sky: each pixel looks in the direction `forward + x/focal · side + y/focal · up` (the rays
+of the fogs), and gets a color blended by the sine of the elevation of that direction, from the horizon to the zenith
+above, to the nadir below (`BackgroundGradient`). It moves with the direction of the camera, like a sky, not with the
+image. `BackgroundRenderer` paints it into the back buffer right after `initView()`, before the scene, so it works
+for every rendering type; the rows are shared between the threads. A product shot gets its studio backdrop, an outdoor
+scene a sky. Tested by `TestBackgroundGradient`.
 
 Not done yet (see [BACKLOG.md](BACKLOG.md)): a haze tinted towards the sun, a mist that depends on the altitude (a
 fog with a different shape would do), a different extinction for each color channel, the attenuation of the sun and of
@@ -1218,7 +1292,7 @@ flowchart TB
 | Rendering type | Normals used | Look | Relative cost |
 |---|---|---|---|
 | `RenderingType.LINE` | none | wireframe, hidden edges visible | ● |
-| `RenderingType.MONOCHROME` | none | hidden-line wireframe: single fill colour, depth-tested edges | ●● |
+| `RenderingType.MONOCHROME` | none | hidden-line wireframe: single fill colour, depth-tested edges (all, or the sharp ones) | ●● |
 | `RenderingType.UNLIT` | none | element colours or textures, no lighting | ●● |
 | `RenderingType.FLAT` | one per face | shaded, faceted | ●●● |
 | `RenderingType.INTERPOLATE` | per vertex, per pixel | shaded, smooth | ●●●● |
@@ -1227,9 +1301,20 @@ Textures (`setTextureProcessing`) and shadows (`setShadowing`) are options, not 
 textures apply to `UNLIT`, `FLAT` and `INTERPOLATE`, shadows to `FLAT` and `INTERPOLATE` (no shadow
 map is computed for the other types). `MONOCHROME` fills the faces with `setMonochromeColor()`
 (default `null`: the `World` background colour, the classic hidden-line look) and always draws the
-edges in the element colour. Its edges, and those of `UNLIT` with `setRenderingLines(true)`, are
-**depth-tested** (`ScreenLineRenderer.drawTriangleEdgesDepthTested`, with a small depth tolerance
-against z-fighting); the overlay lines of `FLAT` and `INTERPOLATE` are not, as before.
+edges in the element colour. Its edges, and those of `UNLIT`, `FLAT` and `INTERPOLATE` with
+`setRenderingLines(true)`, are **depth-tested** (`ScreenLineRenderer.drawTriangleEdgesDepthTested`, with a small
+depth tolerance against z-fighting): hidden by the faces in front of them. Those of the lit types were not before
+December 2026.
+
+**Sharp edges** (December 2026). By default every edge of every triangle is drawn: the mesh as it is made, the
+diagonals of the faces, the facets of a cylinder. `setEdgeAngle(degrees)` draws only what a draftsman would draw:
+the edges between two faces that make an angle above it, the borders of the open surfaces, and the **silhouettes**,
+between a face turned towards the eye and one turned away (the outline of a sphere, of a cylinder). The neighbour
+of each edge is found once per Element (`EdgeTopology`: the edges are matched by the places of their ends, rounded to
+a fine grid, so that two vertices at the same place, one per face, make one edge); its silhouettes are found at each
+frame, from the facing of the triangle on the other side. A sharp edge seen from two faces is drawn once.
+`setEdgeColor()` gives the edges a colour of their own (black over the shading, for the look of a CAD rendering).
+Tested by `TestSharpEdges`. A list with edges is rasterized by the rendering thread alone (§8), as before.
 The former `PLAIN` type (interpolated normals, texture always forced) was removed in September 2026:
 use `FLAT` for a faceted look, or `INTERPOLATE` with `setTextureProcessing(true)`.
 
@@ -1361,6 +1446,7 @@ timeline
          : Atmosphere: the haze of the distance, spherical fogs, 540+ unit tests
          : Rendering types: MONOCHROME (hidden-line), UNLIT
          : Multithreading by bands of rows (v3.0.0), TempleRuins, scene statistics, texture mipmapping, 610+ unit tests
+         : StarshipInterior, emission maps; GearboxShowcase; metals: specular maps, reflection maps and Fresnel; background gradient; sharp edges and silhouettes; lights without shadows, 720+ unit tests
 ```
 
 Commit activity reflects this: two intense phases (2016–2017 and 2024–2026) around a quieter period.
@@ -1380,6 +1466,7 @@ xychart-beta
 |---|---|
 | Performance | CPU rasterizer, multithreaded by bands of rows (§8); built for clarity, not large scenes (tens of ms for ~50,000 triangles) |
 | Shadows | All lights (orthographic, perspective and cube maps); hard edges by default, optional PCF 3×3 with a fixed-width penumbra |
+| Materials | Phong (diffuse and specular, a specular map) plus the reflection of a distant environment with a Fresnel term; no bump nor normal maps, no anisotropic highlights, no physically based model, colours clipped at white (no HDR) |
 | Lights | Invisible by default; optional halo of point and spot lights, and disc, halo, lens flare and optional light shafts of the sun (`setLightGlow`), hidden by the objects |
 | Atmosphere | A haze that depends on the distance only and spherical fogs with a soft edge (one color each, same extinction for each channel, no scattering of the light of the sun), as a post-process (`World.setAtmosphere`, `RenderContext.setAtmosphere`); not in `LINE` rendering nor orthographic |
 | Display | Swing is the only toolkit with a dedicated view; others go through `ImageView` and its frame listener. The image is copied into the window by Java's software routines: on a screen scaled by the system (HiDPI, e.g. 200%), it is enlarged at each frame, a few ms per image (BACKLOG §6) |

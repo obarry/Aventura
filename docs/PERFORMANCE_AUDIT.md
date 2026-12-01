@@ -1265,3 +1265,9 @@ of them. With two lights, `SHADOWS` is two thirds sequential.
 `GearboxShowcase` for the geometry of the shadow passes (its world is built without a window, see `TestGearboxShowcase`). In the
 roadmap of §12.3, R9 (culling of the faces) is done with step 1 (R1, culling, the same rule: remove the work before
 sharing it), and MT5 stays with step 2, now justified.
+
+**Update (December 2026).** N8 is done, on `features`: `ShadowingLight.setCastShadows(false)` (see DESIGN.md §6, Light
+types). `GearboxShowcase` will use it for its rim light when the demo is updated. R9 and MT5 remain, on
+`perf-multithreading`. A related finding of the same work: a draw list with edges (`setRenderingLines(true)`, or
+`MONOCHROME`) is rasterized by the rendering thread alone, its faces included (see BACKLOG §5): the depth-tested edges
+write their pixels directly and could be drawn by bands too.

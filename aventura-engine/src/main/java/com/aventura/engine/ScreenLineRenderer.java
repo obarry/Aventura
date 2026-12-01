@@ -110,9 +110,18 @@ public class ScreenLineRenderer {
 	 * Must be called AFTER the triangle itself has been rasterized.
 	 */
 	public void drawTriangleEdgesDepthTested(Triangle t, Color c, ZBuffer zBuffer) {
-		drawLineDepthTested(t.getV1(), t.getV2(), c, zBuffer);
-		drawLineDepthTested(t.getV2(), t.getV3(), c, zBuffer);
-		drawLineDepthTested(t.getV3(), t.getV1(), c, zBuffer);
+		drawTriangleEdgesDepthTested(t, c, zBuffer, 7);
+	}
+
+	/**
+	 * Draws some of the edges of a triangle, depth-tested: bit 0 of the mask for the edge v1-v2, bit 1 for v2-v3, bit 2
+	 * for v3-v1 (see RenderContext.setEdgeAngle()).
+	 * @since Dec 2026
+	 */
+	public void drawTriangleEdgesDepthTested(Triangle t, Color c, ZBuffer zBuffer, int mask) {
+		if ((mask & 1) != 0) drawLineDepthTested(t.getV1(), t.getV2(), c, zBuffer);
+		if ((mask & 2) != 0) drawLineDepthTested(t.getV2(), t.getV3(), c, zBuffer);
+		if ((mask & 4) != 0) drawLineDepthTested(t.getV3(), t.getV1(), c, zBuffer);
 	}
 
 	private void drawLineDepthTested(Vertex v1, Vertex v2, Color c, ZBuffer zBuffer) {

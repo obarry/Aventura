@@ -115,6 +115,14 @@ public class RenderContext {
 	private boolean atmosphere = false;
 	private boolean mipmapping = false;
 	private Boolean lightShafts = null; // null = not forced: the shafts gain of each Light's appearance
+	// Reflections of the environment (Element.setReflectionMap()) and their Fresnel term: on, they change nothing to
+	// the scenes without reflection map
+	private boolean reflections = true;
+	private boolean fresnel = true;
+	// The edges drawn by MONOCHROME, UNLIT with lines and the lit types with lines: every edge (angle 0), or only the
+	// sharp ones, the borders and the silhouettes (see setEdgeAngle()); their color (null: the default of each type)
+	private float edgeAngle = 0;
+	private Color edgeColor = null;
 	
 	// Colors of the debug displays
 	private Color landmarkXColor = Color.RED;
@@ -179,6 +187,10 @@ public class RenderContext {
 		this.lightShafts = r.lightShafts;
 		this.atmosphere = r.atmosphere;
 		this.mipmapping = r.mipmapping;
+		this.reflections = r.reflections;
+		this.fresnel = r.fresnel;
+		this.edgeAngle = r.edgeAngle;
+		this.edgeColor = r.edgeColor;
 		this.landmarkXColor = r.landmarkXColor;
 		this.landmarkYColor = r.landmarkYColor;
 		this.landmarkZColor = r.landmarkZColor;
@@ -298,6 +310,78 @@ public class RenderContext {
 		return shadowing;
 	}
 	
+	/**
+	 * Global switch of the reflections of the environment (Element.setReflectionMap()): on by default, which changes
+	 * nothing to the Elements without reflection map. Off, the Elements that have one are drawn as without it: to
+	 * compare, or to save the time of the reflections.
+	 * @since Dec 2026
+	 */
+	public RenderContext setReflections(boolean reflections) {
+		checkNotFrozen();
+		this.reflections = reflections;
+		return this;
+	}
+
+	public boolean isReflections() {
+		return reflections;
+	}
+
+	/**
+	 * The Fresnel term of the reflections (see Element.setReflectionMap()): on by default, a surface reflects more at
+	 * grazing angles, up to a mirror at its silhouette. Off, it reflects its reflectivity F0 at every angle: to see what
+	 * the Fresnel term brings.
+	 * @since Dec 2026
+	 */
+	public RenderContext setFresnel(boolean fresnel) {
+		checkNotFrozen();
+		this.fresnel = fresnel;
+		return this;
+	}
+
+	public boolean isFresnel() {
+		return fresnel;
+	}
+
+	/**
+	 * Which edges are drawn, where edges are drawn (MONOCHROME, UNLIT and the lit types with setRenderingLines(true)):
+	 * <ul>
+	 * <li>0 (the default): every edge of every triangle, the mesh as it is made;</li>
+	 * <li>an angle in degrees: only the edges a draftsman would draw: between two faces that make an angle above it
+	 *     (the edges of a box, the tips of the teeth of a gear), the borders of the open surfaces, and the silhouettes
+	 *     (between a face turned towards the eye and one turned away: the outline of a cylinder). The diagonals of the
+	 *     faces and the edges between the facets of a smooth surface are not drawn. 20 to 30 degrees suit most models.</li>
+	 * </ul>
+	 * The edges of the lit types are depth-tested, as those of MONOCHROME and UNLIT: hidden by the faces in front of
+	 * them. Finding the neighbor triangles of each edge is done once per Element (see EdgeTopology).
+	 *
+	 * @param angleDegrees 0 for every edge, or the angle between two faces above which their edge is drawn
+	 * @since Dec 2026
+	 */
+	public RenderContext setEdgeAngle(float angleDegrees) {
+		checkNotFrozen();
+		this.edgeAngle = Math.max(0, angleDegrees);
+		return this;
+	}
+
+	public float getEdgeAngle() {
+		return edgeAngle;
+	}
+
+	/**
+	 * The color of the edges, where edges are drawn: black for the look of a technical drawing over the shading. Null
+	 * (the default): the color of the Element for MONOCHROME and the lit types, a darker one for UNLIT.
+	 * @since Dec 2026
+	 */
+	public RenderContext setEdgeColor(Color color) {
+		checkNotFrozen();
+		this.edgeColor = color;
+		return this;
+	}
+
+	public Color getEdgeColor() {
+		return edgeColor;
+	}
+
 	/**
 	 * Master switch of the visible lights: when enabled, the lights are made visible in the image (halo around
 	 * a Point or Spot light, see LightGlowMode), hidden by the objects standing in front of them. Disabled by
@@ -497,6 +581,8 @@ public class RenderContext {
 				+ "* Light glow:            " + onOff(lightGlow) + (lightGlowMode == null ? "" : " (forced mode: " + lightGlowMode + ")") + "\n"
 				+ "* Atmosphere:           " + onOff(atmosphere) + "\n"
 				+ "* Mipmapping:           " + onOff(mipmapping) + "\n"
+				+ "* Edges:                 " + (edgeAngle > 0 ? "sharp above " + edgeAngle + " degrees, borders, silhouettes" : "every edge") + (edgeColor != null ? ", " + edgeColor : "") + "\n"
+				+ "* Reflections:           " + onOff(reflections) + (reflections ? ", Fresnel " + onOff(fresnel) : "") + "\n"
 				+ "* Light shafts:          " + (lightShafts == null ? "per light" : onOff(lightShafts)) + "\n"
 				+ "* Monochrome color:      " + (monochromeColor == null ? "World background" : monochromeColor) + "\n"
 				+ "* Render threads:        " + (renderThreads == RENDER_THREADS_AUTO ? "one per processor" : renderThreads) + "\n";

@@ -146,6 +146,9 @@ public class Element implements Transformable, Shape, Generable {
 	// Light emitted by the surface itself (see setEmissionColor(), setEmissionMap()), unless specified at Triangle level
 	protected Color emissionColor = null;
 	protected Texture emissionMap = null;
+	protected Texture specularMap = null;       // See setSpecularMap()
+	protected Texture reflectionMap = null;     // See setReflectionMap()
+	protected float reflectivity = 0, reflectionBlur = 0;
 	
 	// Topology
 	protected boolean isClosed = false; // Defines if the Element is a closed element or not in order to eliminate or not its back faces (internal to the closed element thus not visible)
@@ -486,6 +489,87 @@ public class Element implements Transformable, Shape, Generable {
 		return emissionMap;
 	}
 
+	/**
+	 * Gives this Element a specular map: a Texture read at the texture coordinates of its triangles, the same ones as
+	 * their texture, that multiplies its specular color (setSpecularColor()) texel by texel. Black: no highlight, white:
+	 * the full specular color. A worn painted casing is matte where it is painted and shiny where the paint is chipped;
+	 * the joints of a stone wall do not shine like the stones; a metal plate shines less where it is dirty.
+	 * <p>
+	 * A gray map scales the highlights; a colored one tints them. It also scales the reflection of the environment
+	 * (setReflectionMap()): what does not shine does not reflect either. Inherited by the sub-elements; ignored on the
+	 * triangles without texture coordinates, and when the textures are off (RenderContext.setTextureProcessing()). The
+	 * exponent stays the one of the Element.
+	 *
+	 * @param map the specular map, null for none (the default)
+	 * @since Dec 2026
+	 */
+	public void setSpecularMap(Texture map) {
+		this.specularMap = map;
+	}
+
+	public Texture getSpecularMap() {
+		return specularMap;
+	}
+
+	/**
+	 * Makes this Element reflect its surroundings, like a polished metal: an environment map, a picture of what is all
+	 * around the World, is read in the direction of the reflection of the eye on the surface, and added to its color
+	 * (Blinn and Newell, 1976). It is what makes a metal look like a metal: without it, a surface shines only where it
+	 * reflects a light, and looks like a plastic everywhere else.
+	 * <pre>
+	 *   color of the pixel = ambient + sum of the lights (diffuse, specular) + reflection + emission
+	 *   reflection = environment(R) . specular color . F,   R = 2 (N.V) N - V
+	 * </pre>
+	 * <ul>
+	 * <li>The map is <b>equirectangular</b>: u goes around the vertical axis Z (u = 0.5 + atan2(y, x) / 2 pi), v from
+	 *     the zenith at the top (0) to the nadir at the bottom (1), like a panorama. Its wrap mode should be REPEAT
+	 *     (around, the two edges of the panorama meet).</li>
+	 * <li>The reflection is tinted by the specular color of the Element and its specular map: a gold reflects in yellow,
+	 *     and a chip of bare metal reflects where the paint does not.</li>
+	 * <li>F, the <b>Fresnel term</b> (Schlick's approximation): F = F0 + (1 - F0)(1 - N.V)^5. A surface reflects more at
+	 *     grazing angles than facing the eye: F0, the reflectivity given here, is the reflection seen face on; it rises
+	 *     to 1 at the silhouettes. It can be switched off (RenderContext.setFresnel()): F is then F0 everywhere.</li>
+	 * </ul>
+	 * The environment is supposed to be far: it is the same for every point, it is not shadowed, and the Elements do not
+	 * reflect each other. Drawn in the FLAT and INTERPOLATE rendering types (with a normal per pixel in INTERPOLATE),
+	 * when the reflections are on (RenderContext.setReflections()). Inherited by the sub-elements.
+	 *
+	 * @param map          the environment map, equirectangular; null for no reflection (the default)
+	 * @param reflectivity F0: the part of the environment reflected face on, from 0 to 1 (polished steel: about 0.5 to
+	 *                     0.6, chrome 0.6 to 0.7, a varnish or a glass 0.04)
+	 * @since Dec 2026
+	 */
+	public void setReflectionMap(Texture map, float reflectivity) {
+		setReflectionMap(map, reflectivity, 0);
+	}
+
+	/**
+	 * Same as setReflectionMap(Texture, float), for a rough metal that reflects blurred: the map is read at a coarser
+	 * level of its mipmaps (each level is half the size of the previous one). A polished steel reflects sharp (0), a
+	 * machined one blurred (2 to 3), a cast one hardly anything but light and dark (5 and more). The mipmaps of the
+	 * map are built when it is first read.
+	 *
+	 * @param blur the level of detail of the map, 0 for the sharpest (fractional values blend two levels)
+	 * @since Dec 2026
+	 */
+	public void setReflectionMap(Texture map, float reflectivity, float blur) {
+		this.reflectionMap = map;
+		this.reflectivity = reflectivity;
+		this.reflectionBlur = blur;
+	}
+
+	public Texture getReflectionMap() {
+		return reflectionMap;
+	}
+
+	public float getReflectivity() {
+		return reflectivity;
+	}
+
+	public float getReflectionBlur() {
+		return reflectionBlur;
+	}
+
 	public boolean isClosed() {
 		return isClosed;
 	}
@@ -824,4 +908,4 @@ public class Element implements Transformable, Shape, Generable {
 		}
 	}
 
-}
+}

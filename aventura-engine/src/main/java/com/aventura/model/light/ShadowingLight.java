@@ -130,6 +130,8 @@ public abstract class ShadowingLight extends Light {
 	// Keeping the shadow map from one frame to the next (see setStaticShadowCasters()). For each face, the inputs its
 	// depth buffer was drawn from (see shadowMapKey()), or null when the buffer must be drawn again.
 	private boolean staticShadowCasters = false;
+	// Whether this light casts shadows at all (see setCastShadows()): on by default
+	protected boolean castShadows = true;
 	private final float[][] shadowMapKeys = new float[MAX_SHADOW_MAP_FACES][];
 	// Number of shadow map faces drawn and kept since this light was created (diagnostics and tests)
 	private long drawnShadowMapFaces = 0;
@@ -815,6 +817,36 @@ public abstract class ShadowingLight extends Light {
 	 */
 	public Element getShadowingElement() {
 		return shadowingElement;
+	}
+
+	// ------------------------------------------------------------------
+	// Casting shadows or not
+	// ------------------------------------------------------------------
+
+	/**
+	 * Makes this light cast shadows, or not. A light that casts no shadow still lights the World, but draws no shadow
+	 * map and reads none: it costs only its shading. Useful for the lights that are there to light, not to shadow: the
+	 * fill and rim lights of a studio, whose shadows would hardly show, or many small lights. This is how the
+	 * GearboxShowcase demo lights the edges of its gears from behind without paying a second shadow pass at each image
+	 * (see PERFORMANCE_AUDIT.md, N8).
+	 *
+	 * Unlike Light.setEnabled(false), the light still lights. On by default: every ShadowingLight casts shadows. Its
+	 * shadow map is kept when it is turned off, and drawn again when it is turned back on, the World may have changed.
+	 *
+	 * @param castShadows false for a light that casts no shadow
+	 * @since Dec 2026
+	 */
+	public void setCastShadows(boolean castShadows) {
+		if (castShadows && !this.castShadows) invalidateShadowMap();
+		this.castShadows = castShadows;
+	}
+
+	/**
+	 * @return true if this light casts shadows (see setCastShadows()), the default
+	 * @since Dec 2026
+	 */
+	public boolean isCastShadows() {
+		return castShadows;
 	}
 
 	// ------------------------------------------------------------------

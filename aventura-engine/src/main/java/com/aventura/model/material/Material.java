@@ -28,6 +28,8 @@ package com.aventura.model.material;
 import java.awt.Color;
 
 import com.aventura.engine.Fragment;
+import com.aventura.math.vector.Vector3;
+import com.aventura.tools.color.RGBAccumulator;
 
 /**
  * A Material answers a single question: what is the base (diffuse) color of a
@@ -79,4 +81,25 @@ public interface Material {
 		return null;
 	}
 
-}
+	/**
+	 * @return true if this surface reflects its surroundings (see accumulateReflection()); false by default
+	 * @since Dec 2026
+	 */
+	default boolean hasReflection() {
+		return false;
+	}
+
+	/**
+	 * Adds to the color of a pixel the reflection of the surroundings of this surface: an environment map read in the
+	 * direction of the reflection of the eye (see AbstractMaterial.setReflection()). Nothing by default.
+	 *
+	 * @param fragment the fragment (for the specular map, which tints the reflection)
+	 * @param normal   the unit normal of the surface
+	 * @param viewer   the unit vector from the point towards the eye
+	 * @param out      the accumulator of the pixel color
+	 * @since Dec 2026
+	 */
+	default void accumulateReflection(Fragment fragment, Vector3 normal, Vector3 viewer, RGBAccumulator out) {
+	}
+
+}

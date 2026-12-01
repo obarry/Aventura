@@ -21,10 +21,11 @@ Aventura lets you build a 3D scene through a plain Java API (shapes, textures, l
 - **Lighting and shadows.** Ambient, directional, point and spot lights (a spot has an aimable cone with a soft or sharp edge), specular highlights, and shadow mapping for every kind of light: orthographic maps for directional lights, perspective maps for spot lights, and a six-face cube map for point lights, with optional soft edges (see [Lights and shadows](#lights-and-shadows)).
 - **Atmosphere.** A haze that pales the distance, banks of fog (spherical ones, and your own kinds) that dim what is seen through them, each branch with its own switch, with an exact formula for the fog and a step-by-step tutorial (see [Atmosphere](#atmosphere)).
 - **Textures.** Any image format supported by `ImageIO` (JPEG, PNG, GIF...), with per-face textures on boxes and pyramids and control over mapping direction and orientation, wrap modes to repeat a texture like tiles over a large surface (`CLAMP`, `REPEAT`, `MIRROR`), and optional mipmapping (trilinear filtering) so that textures stay smooth, without noise nor flicker, when seen from far away. Surfaces can glow by themselves: a uniform emission color, or an emission map whose bright texels only glow (the lines of a screen, the digits of a dial).
+- **Metals and materials.** Specular maps (matte here, shiny there), the reflection of the surroundings from an environment map, sharp or blurred, tinted by the metal, with a Fresnel term that brightens the silhouettes: polished steel, gold or chrome rather than gray plastic.
 - **Ready-made shapes.** Box, cube, sphere, cone, cone frustum, cylinder, disc, pyramid, torus and height-field grids (`Trellis`), plus your own geometry from triangles and meshes.
 - **Hierarchical scene graph.** Elements can contain sub-elements; translations, rotations and scalings compose down the tree.
 - **A math library you can reuse.** `Vector2/3/4`, `Matrix2/3/4`, `Quaternion` (with `slerp`), a Gauss-Jordan solver and geometry helpers, all unit-tested.
-- **Several rendering modes on the same scene.** Wireframe (with or without hidden lines), unlit colors or textures, flat (faceted) and smooth (per-pixel) shading, with or without textures and shadows, plus debug overlays (axes, normals, light vectors).
+- **Several rendering modes on the same scene.** Wireframe (with or without hidden lines, every edge or only the sharp ones and the silhouettes, as a draftsman would draw them), unlit colors or textures, flat (faceted) and smooth (per-pixel) shading, with or without textures and shadows, plus debug overlays (axes, normals, light vectors).
 - **Display-agnostic.** The engine renders to an abstract `GUIView`. `ImageView` renders into double-buffered `BufferedImage`s with no GUI dependency (image files, headless servers, or any GUI toolkit through a frame listener); `SwingView` adds the repaint of a Swing component.
 
 ## Gallery
@@ -314,6 +315,34 @@ sun.setAppearance(new LightAppearance().setShaftsGain(1f)); // 0 (default) = no 
 <p align="center">
   <img src="docs/images/sun_street.jpg" alt="TestLightingSun: the sun behind a building, with its halo, lens flare and light shafts" width="600">
 </p>
+
+### Metals: specular maps and reflections
+
+Phong highlights alone make a metal look like gray plastic: a metal reflects its surroundings. Give it an environment map, an equirectangular panorama (a photograph, or a studio computed with soft boxes), and a reflectivity: the map is read in the direction of the reflection of the eye, tinted by the specular color, and stronger at grazing angles (the Fresnel term).
+
+```java
+Texture studio = new Texture(MyApp.class.getResource("/texture/studio_panorama.png"));
+studio.setWrapMode(Texture.WrapMode.REPEAT);        // around, the two edges of the panorama meet
+
+gear.setColor(new Color(70, 74, 80));               // a metal diffuses little: a dark color
+gear.setSpecularColor(new Color(235, 240, 245));    // and tints what it reflects
+gear.setReflectionMap(studio, 0.55f);               // 55 % reflected face on, up to 100 % at the silhouettes
+cast.setReflectionMap(studio, 0.4f, 3);             // a rough metal: the map read blurred (level 3 of its mipmaps)
+
+casing.setSpecularMap(wearMask);                    // white where the paint is chipped: shiny; black: matte
+```
+
+The specular map is read like the emission map, at the texture coordinates of the surface; it also scales the reflection. `RenderContext.setReflections(false)` and `setFresnel(false)` switch the reflections, or their Fresnel term, off for comparison. `TestMetalsAndEdges` turns around a plastic, a polished steel, a rough steel and a gold ball on a floor of varnished and matte tiles, then switches the effects off one after the other.
+
+### A studio: background gradient, lights without shadows, sharp edges
+
+```java
+world.setBackgroundGradient(new Color(40, 44, 52), new Color(150, 154, 162), new Color(60, 62, 66)); // zenith, horizon, nadir
+rimLight.setCastShadows(false);                     // it lights the edges from behind, and costs no shadow map
+context.setRenderingLines(true).setEdgeAngle(25).setEdgeColor(Color.BLACK); // sharp edges and silhouettes, over the shading
+```
+
+The gradient moves with the camera like a sky, and the haze fades into the part of it behind each object. A light that casts no shadow draws no shadow map. With an edge angle, only the edges between faces at an angle above it, the borders and the silhouettes are drawn, hidden by the faces in front of them: the look of a technical drawing, in any rendering type that draws edges.
 
 ### Surfaces that glow by themselves
 

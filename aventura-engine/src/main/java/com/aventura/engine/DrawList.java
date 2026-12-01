@@ -61,9 +61,9 @@ public class DrawList {
 		FILL_SHADED,
 		/** Rasterize the triangle without lighting (UnlitConsumer): UNLIT and MONOCHROME */
 		FILL_UNLIT,
-		/** Draw the 3 edges of the triangle, without depth test (LINE, and the lines over FLAT and INTERPOLATE) */
+		/** Draw the 3 edges of the triangle, without depth test (LINE) */
 		EDGES,
-		/** Draw the 3 edges of the triangle, depth-tested (MONOCHROME, and UNLIT with lines) */
+		/** Draw the edges of the triangle, depth-tested (MONOCHROME, and UNLIT, FLAT, INTERPOLATE with lines) */
 		EDGES_DEPTH_TESTED,
 		/** Draw the normal vectors of the triangle (RenderContext.isDisplayNormals()) */
 		NORMALS,
@@ -93,6 +93,8 @@ public class DrawList {
 		boolean shadows;
 		/** Color of the lines (EDGES, EDGES_DEPTH_TESTED) */
 		Color lineColor;
+		/** Which edges of the triangle to draw (EDGES_DEPTH_TESTED): bit k for the edge from vertex k+1 to the next, all by default */
+		int edgeMask = 7;
 		/** Depth of the triangle (its nearest corner), to sort the list (see sortByDepth()) */
 		float depth;
 
@@ -107,6 +109,7 @@ public class DrawList {
 			normal1 = normal2 = normal3 = null;
 			material = null;
 			lineColor = null;
+			edgeMask = 7;
 		}
 	}
 

@@ -37,6 +37,7 @@ import com.aventura.model.atmosphere.Fog;
 import com.aventura.model.atmosphere.Haze;
 import com.aventura.model.camera.Camera;
 import com.aventura.model.perspective.PerspectiveType;
+import com.aventura.model.world.BackgroundGradient;
 import com.aventura.view.GUIView;
 
 /**
@@ -46,7 +47,9 @@ import com.aventura.view.GUIView;
  * <ol>
  * <li>the haze (see Haze): for each pixel where something was drawn, the distance to the camera comes from the main
  * ZBuffer (linear depth W, far where nothing was drawn: the sky is never changed) and the color is blended with the
- * color of the haze: c = c + (haze - c) * f(distance);</li>
+ * color of the haze: c = c + (haze - c) * f(distance). Without a color of its own, the haze takes the one of the
+ * background behind the pixel: the background gradient in its direction (see BackgroundGradient), or the flat
+ * background color;</li>
  * <li>the fogs (see Fog), one after the other, the farthest fog first: for each pixel in the part of the image where
  * the fog can be seen, a ray from the eye is followed through the fog until the surface that was drawn there (or
  * for ever for the sky: a fog hides the sky too), which gives the optical depth t of the fog on the way, and the
@@ -107,6 +110,18 @@ public class AtmosphereRenderer {
 	 * @return the number of pixels that were blended, with the haze and with the fogs (a pixel counts for each pass that changes it)
 	 */
 	public int render(Atmosphere atmosphere, Color background, Camera camera, ZBuffer zBuffer, BandRasterizer bands) {
+		return render(atmosphere, background, null, camera, zBuffer, bands);
+	}
+
+	/**
+	 * Same as render(Atmosphere, Color, Camera, ZBuffer, BandRasterizer), with the background gradient of the World:
+	 * when the haze has no color of its own, each pixel fades into the color of the gradient behind it, in its
+	 * direction, rather than into the flat background color. The objects melt into the background behind them.
+	 *
+	 * @param gradient the background gradient of the World, or null for the flat background color
+	 * @since Dec 2026
+	 */
+	public int render(Atmosphere atmosphere, Color background, BackgroundGradient gradient, Camera camera, ZBuffer zBuffer, BandRasterizer bands) {
 		if (perspectiveCtx.getPerspectiveType() != PerspectiveType.FRUSTUM) return 0;
 		int[] pixels = view.getBackPixels();
 		if (pixels == null) return 0;
@@ -128,12 +143,14 @@ public class AtmosphereRenderer {
 			for (int i = 0; i <= TABLE_SIZE; i++) {
 				hazeTable[i] = haze.factorAt(far * i / TABLE_SIZE);
 			}
+			if (haze.getColor() != null) gradient = null; // The haze has its own color: the gradient is not used
 			Color c = haze.getColor() != null ? haze.getColor() : background;
 			hr = c.getRed();
 			hg = c.getGreen();
 			hb = c.getBlue();
 		}
 		final int hazeR = hr, hazeG = hg, hazeB = hb;
+		final BackgroundGradient hazeGradient = doHaze ? gradient : null;
 
 		// Fogs: the ones that can be seen, the farthest first
 		final List<FogPass> fogs = prepareFogs(atmosphere, camera, width, height, focal);
@@ -149,7 +166,7 @@ public class AtmosphereRenderer {
 
 		// Rays: the eye and the axes of the camera
 		final double ox, oy, oz, fx, fy, fz, sx, sy, sz, ux, uy, uz;
-		if (doFog) {
+		if (doFog || hazeGradient != null) {
 			Vector4 e = camera.getEye(), f = camera.getForward(), s = camera.getSide(), u = camera.getUp();
 			ox = e.getX(); oy = e.getY(); oz = e.getZ();
 			fx = f.getX(); fy = f.getY(); fz = f.getZ();
@@ -177,9 +194,16 @@ public class AtmosphereRenderer {
 					if (f <= 0f) continue;
 					int p = pixels[base + c];
 					int pr = (p >> 16) & 255, pg = (p >> 8) & 255, pb = p & 255;
-					pr += Math.round((hazeR - pr) * f);
-					pg += Math.round((hazeG - pg) * f);
-					pb += Math.round((hazeB - pb) * f);
+					int tr = hazeR, tg = hazeG, tb = hazeB;
+					if (hazeGradient != null) { // The color of the background behind the pixel, in its direction
+						int g = hazeGradient.rgbAt(fx + nx * sx + ny * ux, fy + nx * sy + ny * uy, fz + nx * sz + ny * uz);
+						tr = (g >> 16) & 255;
+						tg = (g >> 8) & 255;
+						tb = g & 255;
+					}
+					pr += Math.round((tr - pr) * f);
+					pg += Math.round((tg - pg) * f);
+					pb += Math.round((tb - pb) * f);
 					pixels[base + c] = (pr << 16) | (pg << 8) | pb;
 					count++;
 				}
