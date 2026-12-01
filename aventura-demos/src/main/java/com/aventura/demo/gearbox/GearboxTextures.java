@@ -43,6 +43,11 @@ import com.aventura.model.texture.Texture;
  * its own colors: a chip shows three layers (the blue paint, the red oxide primer under it, the bare cast iron, rusty at
  * the bottom of the chip), which a single color could not tint. The Elements that wear it are white.
  *
+ * <p>Two of them are not seen as colors. The specular map of the paint ({@link #paintSpecular}) tells where the casing
+ * shines: little on the paint, much on the bare metal of the chips and the scratches, and on the oil. The studio
+ * ({@link #studio}) is what the polished metal reflects: the backdrop, the floor and the soft boxes of the lights, as a
+ * panorama all around the gearbox.
+ *
  * <p>All the textures repeat without a seam (REPEAT mode): their noises are periodic over the texture (read on a
  * torus, see {@link #periodicNoise}).
  *
@@ -64,6 +69,8 @@ public class GearboxTextures {
 	public static final float FLOOR_TILE = 4f;
 	static final int NAME_PLATE_WIDTH = 512, NAME_PLATE_HEIGHT = 256;
 	static final int FLOOR_SIZE = 512;
+	/** The panorama of the studio: equirectangular, 360 by 180 degrees, about 0.7 degree per pixel. */
+	static final int STUDIO_WIDTH = 512, STUDIO_HEIGHT = 256;
 
 	/** An industrial blue, close to RAL 5010 "gentian blue", a little faded. */
 	public static final Color PAINT_BLUE = new Color(28, 84, 128);
@@ -73,10 +80,19 @@ public class GearboxTextures {
 	static final Color OIL = new Color(26, 22, 16);
 	static final Color BRASS = new Color(196, 152, 72);
 
+	/**
+	 * How much each layer of the paint shines, in the specular map (1: the full specular color of the casing, see
+	 * Casing.PAINTED_SPECULAR): the paint little, the primer a little more, the bare cast iron of the chips and the
+	 * scratches fully, the rust hardly, the oil much (it is wet).
+	 */
+	static final float PAINT_SHINE = 0.36f, PRIMER_SHINE = 0.45f, IRON_SHINE = 1f, RUST_SHINE = 0.2f, OIL_SHINE = 0.75f;
+
 	static final int SEED = 23;
 
 	/** The paint of the casing: blue, chipped, scratched, stained by oil. */
 	public final Texture paint;
+	/** Where the paint shines: its specular map, computed with it, pixel for pixel. */
+	public final Texture paintSpecular;
 	/** The machined faces of the casing: the joint plane, the faces of the bosses. */
 	public final Texture machined;
 	/** The turned steel of the shafts: fine circular marks of the lathe. */
@@ -89,16 +105,20 @@ public class GearboxTextures {
 	public final Texture floor;
 	/** The name plate of the gearbox: engraved aluminium. */
 	public final Texture namePlate;
+	/** The studio around the gearbox, as the metal reflects it: an environment map (see createStudio()). */
+	public final Texture studio;
 
 	/** Computes the textures, and loads the photograph. */
 	public GearboxTextures() {
-		paint = createPaint(PAINT_SIZE, SEED).setName("worn paint (computed)");
+		paintSpecular = new Texture(PAINT_SIZE, PAINT_SIZE).setName("worn paint, specular map (computed)");
+		paint = createPaint(PAINT_SIZE, SEED, paintSpecular).setName("worn paint (computed)");
 		machined = createMachined(MACHINED_SIZE, SEED + 1).setName("machined cast iron (computed)");
 		turnedSteel = createTurnedSteel(STEEL_SIZE, SEED + 2).setName("turned steel (computed)");
 		cage = createCage(CAGE_SIZE).setName("bearing cage (computed)");
 		floor = createFloor(FLOOR_SIZE, SEED + 3).setName("floor (computed)");
 		namePlate = createNamePlate(NAME_PLATE_WIDTH, NAME_PLATE_HEIGHT, SEED + 4).setName("name plate (computed)");
-		for (Texture repeated : new Texture[] { paint, machined, turnedSteel, cage, floor }) {
+		studio = createStudio(STUDIO_WIDTH, STUDIO_HEIGHT).setName("studio (computed environment map)");
+		for (Texture repeated : new Texture[] { paint, paintSpecular, machined, turnedSteel, cage, floor, studio }) {
 			repeated.setWrapMode(Texture.WrapMode.REPEAT);
 		}
 	}
@@ -129,6 +149,15 @@ public class GearboxTextures {
 	 * </ul>
 	 */
 	public static Texture createPaint(int size, int seed) {
+		return createPaint(size, seed, null);
+	}
+
+	/**
+	 * The worn paint, and its specular map computed in the same pass if one is given (a Texture of the same size): each
+	 * layer mixed into the color mixes its shine (PAINT_SHINE...) into the map, with the same weight, so that the map
+	 * follows the chips pixel for pixel.
+	 */
+	public static Texture createPaint(int size, int seed, Texture specular) {
 		Texture texture = new Texture(size, size);
 		float[][] scratch = scratches(size, 60, seed + 5);
 		for (int y = 0; y < size; y++) {
@@ -137,6 +166,7 @@ public class GearboxTextures {
 				float fade = periodicNoise(x, y, size, 3, seed);
 				Color color = shade(PAINT_BLUE, 0.86f + 0.28f * fade);
 				color = shade(color, 0.97f + 0.06f * Noise.hash(x, y, 0, seed));
+				float shine = PAINT_SHINE;
 
 				// Chips: primer at the edge, cast iron inside, rust at the bottom of the chip. A large noise gathers them in
 				// worn areas, where the threshold is lower
@@ -145,24 +175,82 @@ public class GearboxTextures {
 				float chips = periodicNoise(x, y, size, 10, seed + 1) * 0.65f + periodicNoise(x, y, size, 36, seed + 2) * 0.35f;
 				if (chips > threshold) {
 					float depth = Noise.smoothstep(threshold, threshold + 0.03f, chips);
-					Color under = mix(PRIMER, CAST_IRON, Noise.smoothstep(threshold + 0.02f, threshold + 0.035f, chips));
-					under = mix(under, RUST, 0.7f * Noise.smoothstep(threshold + 0.05f, threshold + 0.1f, chips));
+					float iron = Noise.smoothstep(threshold + 0.02f, threshold + 0.035f, chips);
+					float rust = 0.7f * Noise.smoothstep(threshold + 0.05f, threshold + 0.1f, chips);
+					Color under = mix(mix(PRIMER, CAST_IRON, iron), RUST, rust);
 					color = mix(color, under, depth);
+					shine = lerp(shine, lerp(lerp(PRIMER_SHINE, IRON_SHINE, iron), RUST_SHINE, rust), depth);
 				}
 
 				// Scratches, through the paint
-				if (scratch[y][x] > 0) color = mix(color, mix(PRIMER, CAST_IRON, 0.6f), 0.7f * scratch[y][x]);
+				if (scratch[y][x] > 0) {
+					color = mix(color, mix(PRIMER, CAST_IRON, 0.6f), 0.7f * scratch[y][x]);
+					shine = lerp(shine, lerp(PRIMER_SHINE, IRON_SHINE, 0.6f), 0.7f * scratch[y][x]);
+				}
 
 				// Oil: stains, and runs down along v
 				float stain = periodicNoise(x, y, size, 4, seed + 4);
 				float run = periodicNoise(x, 0, size, 30, seed + 6) * (0.55f + 0.45f * periodicNoise(x, y, size, 3, seed + 7));
 				float oil = Math.max(Noise.smoothstep(0.58f, 0.72f, stain), 0.9f * Noise.smoothstep(0.56f, 0.7f, run));
 				color = mix(color, OIL, 0.5f * oil);
+				shine = lerp(shine, OIL_SHINE, 0.5f * oil);
 
+				texture.setColor(x, y, color);
+				if (specular != null) specular.setColor(x, y, gray(shine));
+			}
+		}
+		return texture;
+	}
+
+	/**
+	 * The studio as the polished metal sees it all around: an <b>environment map</b>, equirectangular (u around the
+	 * vertical, from -180 to 180 degrees of azimuth, v from the zenith to the nadir, see Element.setReflectionMap()).
+	 * What it shows must agree with the rest of the scene, or the metal reflects a room that is not there:
+	 * <ul>
+	 * <li>above the horizon, the backdrop: the background gradient of the World (GearboxShowcase.BACKGROUND_ZENITH and
+	 *     BACKGROUND_HORIZON);</li>
+	 * <li>below, the floor, lit near the gearbox, fading into the backdrop towards the horizon as the haze does;</li>
+	 * <li>the <b>soft boxes</b> of the lights, where the lights come from: a large warm one for the key light, a tall
+	 *     cool strip for the rim light, and a dim card on the other side, for a gentle fill. They are what makes polished
+	 *     steel look like steel: long bright reflections, sharp at their edges, sliding over the teeth as they turn.</li>
+	 * </ul>
+	 * Seen in the metal only: the lights of the scene themselves are DirectionalLights, which have no shape.
+	 */
+	public static Texture createStudio(int width, int height) {
+		Texture texture = new Texture(width, height);
+		Color zenith = GearboxShowcase.BACKGROUND_ZENITH, horizon = GearboxShowcase.BACKGROUND_HORIZON;
+		Color floorNear = new Color(40, 41, 44), floorFar = horizon;
+		// The soft boxes: azimuth and elevation of their center, half width and half height (degrees), color
+		Object[][] boxes = {
+				{ GearboxShowcase.KEY_AZIMUTH, GearboxShowcase.KEY_ELEVATION, 28f, 16f, new Color(255, 246, 230) },
+				{ GearboxShowcase.RIM_AZIMUTH, GearboxShowcase.RIM_ELEVATION, 7f, 24f, new Color(205, 220, 255) },
+				{ GearboxShowcase.KEY_AZIMUTH - 150, 20f, 22f, 12f, new Color(120, 124, 132) } };
+		for (int y = 0; y < height; y++) {
+			float elevation = 90 - 180 * (y + 0.5f) / height; // Degrees, from the zenith down
+			for (int x = 0; x < width; x++) {
+				float azimuth = 360 * (x + 0.5f) / width - 180;
+				Color color;
+				if (elevation >= 0) {
+					color = mix(horizon, zenith, (float) Math.sin(Math.toRadians(elevation)));
+				} else {
+					// The floor: the farther (the closer to the horizon), the more it melts into the backdrop
+					color = mix(floorFar, floorNear, Noise.smoothstep(0, 0.6f, (float) Math.sin(Math.toRadians(-elevation))));
+				}
+				for (Object[] box : boxes) {
+					float dx = Math.abs(angleBetween(azimuth, (Float) box[0])) / (Float) box[2];
+					float dy = Math.abs(elevation - (Float) box[1]) / (Float) box[3];
+					float inside = 1 - Noise.smoothstep(0.85f, 1.05f, Math.max(dx, dy)); // Soft at its edges only
+					if (inside > 0) color = mix(color, shade((Color) box[4], 1 - 0.12f * dx * dx), inside);
+				}
 				texture.setColor(x, y, color);
 			}
 		}
 		return texture;
+	}
+
+	/** The difference between two azimuths, in degrees, from -180 to 180. */
+	static float angleBetween(float a, float b) {
+		return (float) Math.IEEEremainder(a - b, 360);
 	}
 
 	/**
@@ -329,6 +417,11 @@ public class GearboxTextures {
 		double ax = 2 * Math.PI * x / size, ay = 2 * Math.PI * y / size;
 		float r = scale / (float) (2 * Math.PI);
 		return Noise.fbm((float) (r * Math.cos(ax) + r * Math.sin(ay)), (float) (r * Math.sin(ax)), (float) (r * Math.cos(ay)), 4, seed);
+	}
+
+	static float lerp(float a, float b, float t) {
+		t = Math.max(0, Math.min(1, t));
+		return a + (b - a) * t;
 	}
 
 	static Color gray(float value) {

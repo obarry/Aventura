@@ -141,8 +141,11 @@ inherited down the Elements by one object (`SurfaceInheritance`). Unit tests `Te
 - a "gloss" channel in the specular map (the exponent per texel);
 - a cube map for the environment (no distortion at the poles), and a blur from the derivatives of R rather than a
   fixed level;
-- the update of the demos: `GearboxShowcase` first (its gears, its chipped paint), then the plates of
-  `StarshipInterior` and the stones of `TempleRuins`.
+- the update of the other demos: the plates of `StarshipInterior` and the stones of `TempleRuins`.
+  `GearboxShowcase` uses them since December 2026 (its gears, shafts and bearings reflect a computed studio, its
+  chipped paint has a specular map, see [GEARBOX.md §5](GEARBOX.md#the-studio-in-the-metal));
+- a specular map per triangle, like the texture: a single `Slab` with a painted side and a machined top needs two
+  Elements today (`Slab.splitTop()` in the gearbox demo).
 
 The proposals, as they were written:
 
@@ -213,7 +216,7 @@ The proposals, as they were written:
   1. **Done (December 2026), on `features`: a `castShadows` switch per light** (`ShadowingLight.setCastShadows(boolean)`,
      on by default): a light that lights and casts no shadow, no map, no shadow lookup. The rim light of the gearbox,
      the fill lights of a studio, the small point lights of `StarshipInterior`. -40% of the shadow pass of the gearbox.
-     Tested by `TestCastShadows`.
+     Tested by `TestCastShadows`. Used by the rim light of `GearboxShowcase`: about 20 ms less per image.
   2. **Culling of the faces in the shadow pass** (audit R9): for a closed Element, only the faces turned towards the
      light (or away from it, which also reduces the acne): about half of the triangles. **Effort** small to medium, on
      `perf-multithreading`.
@@ -320,15 +323,20 @@ Follow-ups identified while doing it:
   Tested by `TestSharpEdges`. Left for later:
   - a list with edges is still rasterized by the rendering thread alone (the lines were drawn through the Graphics2D of
     the view): with `setRenderingLines(true)` the faces lose the multithreading. The depth-tested edges write the
-    pixels directly (`drawPixel()`), so they could be drawn by bands too;
+    pixels directly (`drawPixel()`), so they could be drawn by bands too, clipped to the rows of each band, giving the
+    same image. Measured on the CAD rendering of `GearboxShowcase` (December 2026): 311 ms per image against 217 for
+    the shading alone, on 2 cores; to be done on `perf-multithreading`;
+  - the edges of faces that touch in the same plane flicker, drawn and hidden by turns (the walls of the gearbox on
+    their base): the models avoid it (the ribs of the gearbox are sunk into its walls);
   - the creases of the silhouettes are found from the facing of the neighbor triangle at each frame: a cost per edge
     of the visible triangles (a normal transformed), small but not cached;
   - thicker or antialiased lines.
 - **Done (December 2026), on `features`: E, the background gradient.** `World.setBackgroundGradient(zenith, horizon,
   nadir)`: blended by the sine of the elevation of the direction of each pixel, so that it moves with the camera like
   a sky; painted before the scene by `BackgroundRenderer` (every rendering type, rows by threads); the haze without a
-  color of its own fades into the gradient behind each pixel. Tested by `TestBackgroundGradient`. Next: a sky with a
-  sun glow (lighter towards the sun), and the gradient in the outdoor demos (`TempleRuins`).
+  color of its own fades into the gradient behind each pixel. Tested by `TestBackgroundGradient`. Used by the backdrop
+  of `GearboxShowcase`. Next: a sky with a sun glow (lighter towards the sun), and the gradient in the outdoor demos
+  (`TempleRuins`).
 
 ## 5b. Atmospheric perspective (distance fog)
 

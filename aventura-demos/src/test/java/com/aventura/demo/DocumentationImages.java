@@ -19,6 +19,7 @@ import com.aventura.cookbook.AtmosphereCookbook;
 import com.aventura.cookbook.CookbookGallery;
 import com.aventura.context.RenderContext.RenderingType;
 import com.aventura.demo.gearbox.GearboxShowcase;
+import com.aventura.demo.gearbox.GearboxShowcase.Rendering;
 import com.aventura.demo.ship.StarshipInterior;
 import com.aventura.demo.temple.TempleRuins;
 import com.aventura.math.transform.Transformation;
@@ -113,7 +114,8 @@ import com.aventura.test.TestLightingSun;
  *     gearbox_exploded.jpg    GearboxShowcase, the exploded view: the shaft lines lifted out of the casing
  *     gearbox_name_plate.jpg  GearboxShowcase, the name plate between the bosses, the key of the output shaft
  *     gearbox_bearing.jpg     GearboxShowcase, a bearing of the output shaft: rings, cage, ends of the rollers
- *     gearbox_hidden_lines.jpg  GearboxShowcase, as the demo starts, in hidden lines (the Monochrome rendering)
+ *     gearbox_hidden_lines.jpg  GearboxShowcase, as the demo starts, as a technical drawing (hidden lines, sharp edges)
+ *     gearbox_cad.jpg         GearboxShowcase, as the demo starts, shaded with the edges of a CAD software
  *
  * Run it headless, from the project root or from the aventura-demos folder (the textures are read from the
  * classpath, see DemoTextures):
@@ -231,16 +233,17 @@ public class DocumentationImages {
 		images.put("starship_markings.jpg", () -> starship(demo -> demo.showWalk(2.4f, -12.4f, -12, 2), 1000));
 		images.put("starship_plan.jpg", () -> starship(StarshipInterior::showPlan, 1000));
 		// The images of GearboxShowcase: its cameras, with the gears turned to a given angle (and apart, for the exploded view)
-		images.put("gearbox.jpg", () -> gearbox(demo -> demo.showHelicopterAt(0), 0, 0, RenderingType.INTERPOLATE, 1000));
-		images.put("gearbox_side.jpg", () -> gearbox(demo -> demo.showHelicopterAt(30), 0.8f, 0, RenderingType.INTERPOLATE, 1000));
-		images.put("gearbox_close_up.jpg", () -> gearbox(demo -> demo.showCloseUp(8), 0.6f, 0, RenderingType.INTERPOLATE, 1000));
-		images.put("gearbox_exploded.jpg", () -> gearbox(demo -> demo.showHelicopterAt(0), 0, 1, RenderingType.INTERPOLATE, 1000));
-		images.put("gearbox_name_plate.jpg", () -> gearbox(demo -> demo.showOrbit(-95, 18, 1.5f), 0, 0, RenderingType.INTERPOLATE, 1000));
+		images.put("gearbox.jpg", () -> gearbox(demo -> demo.showHelicopterAt(0), 0, 0, Rendering.SHADING, 1000));
+		images.put("gearbox_side.jpg", () -> gearbox(demo -> demo.showHelicopterAt(30), 0.8f, 0, Rendering.SHADING, 1000));
+		images.put("gearbox_close_up.jpg", () -> gearbox(demo -> demo.showCloseUp(8), 0.6f, 0, Rendering.SHADING, 1000));
+		images.put("gearbox_exploded.jpg", () -> gearbox(demo -> demo.showHelicopterAt(0), 0, 1, Rendering.SHADING, 1000));
+		images.put("gearbox_name_plate.jpg", () -> gearbox(demo -> demo.showOrbit(-95, 18, 1.5f), 0, 0, Rendering.SHADING, 1000));
 		images.put("gearbox_bearing.jpg", () -> gearbox(demo -> {
 			demo.setFieldOfView(30); // A view of its own, close to a bearing of the output shaft: the Camera is placed directly
 			demo.getCamera().updateCamera(new Vector4(0, -1.1f, 1, 1), new Vector4(0.3f, -0.33f, 0.66f, 1), Vector4.zAxis());
-		}, 0.4f, 0, RenderingType.INTERPOLATE, 1000));
-		images.put("gearbox_hidden_lines.jpg", () -> gearbox(demo -> demo.showHelicopterAt(0), 0, 0, RenderingType.MONOCHROME, 1000));
+		}, 0.4f, 0, Rendering.SHADING, 1000));
+		images.put("gearbox_hidden_lines.jpg", () -> gearbox(demo -> demo.showHelicopterAt(0), 0, 0, Rendering.DRAWING, 1000));
+		images.put("gearbox_cad.jpg", () -> gearbox(demo -> demo.showHelicopterAt(0), 0, 0, Rendering.CAD, 1000));
 		for (Map.Entry<String, Supplier<DemoScene>> scene : scenes().entrySet()) {
 			images.put(scene.getKey(), () -> scene.getValue().get().render());
 		}
@@ -542,10 +545,10 @@ public class DocumentationImages {
 
 	/**
 	 * An image of the GearboxShowcase demo: the gears turned to the given angle of the input shaft and taken apart by the
-	 * given fraction, the camera placed by the given action, in the given rendering type. The field of view, the gears
-	 * and the rendering type are put back afterwards.
+	 * given fraction, the camera placed by the given action, in the given rendering of its Rendering menu. The field of
+	 * view, the gears and the rendering are put back afterwards.
 	 */
-	static synchronized BufferedImage gearbox(Consumer<GearboxShowcase> camera, float inputAngle, float explosion, RenderingType type, int width) {
+	static synchronized BufferedImage gearbox(Consumer<GearboxShowcase> camera, float inputAngle, float explosion, Rendering rendering, int width) {
 		if (gearboxDemo == null) {
 			gearboxDemo = new GearboxShowcase();
 			gearboxDemo.createScene();
@@ -553,11 +556,11 @@ public class DocumentationImages {
 		ImageView view = new ImageView(GearboxShowcase.createPerspectiveContext(width));
 		gearboxDemo.setView(view);
 		gearboxDemo.setGears(inputAngle, explosion);
-		gearboxDemo.getRenderContext().setRenderingType(type);
+		gearboxDemo.setRendering(rendering);
 		camera.accept(gearboxDemo);
 		gearboxDemo.renderImage();
 		BufferedImage image = view.getImageView();
-		gearboxDemo.getRenderContext().setRenderingType(RenderingType.INTERPOLATE);
+		gearboxDemo.setRendering(Rendering.SHADING);
 		gearboxDemo.setFieldOfView(GearboxShowcase.DEFAULT_FIELD_OF_VIEW);
 		gearboxDemo.setGears(0, 0);
 		return image;

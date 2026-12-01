@@ -54,12 +54,24 @@ import com.aventura.model.world.shape.Box;
  */
 public class Shaft extends Element {
 
-	public static final Color STEEL = new Color(160, 164, 170);
+	/**
+	 * The turned steel of the shafts. A metal has little color of its own: most of what it shows is what it reflects
+	 * (Element.setReflectionMap()), the studio, a little blurred by the marks of the lathe (SHAFT_BLUR levels of mipmaps).
+	 * Its own color is therefore darker than a gray plastic's would be, and its specular color white: a metal reflects
+	 * the light as it comes.
+	 */
+	public static final Color STEEL = new Color(96, 100, 106);
 	public static final Color STEEL_SPECULAR = new Color(255, 255, 255);
 	public static final float STEEL_SHININESS = 45;
-	/** The gears: polished steel, slightly bluer and shinier than the shaft (ground teeth). */
-	public static final Color GEAR_STEEL = new Color(150, 156, 166);
+	public static final float SHAFT_REFLECTIVITY = 0.45f, SHAFT_BLUR = 1.5f;
+	/**
+	 * The gears: polished steel, slightly bluer and shinier than the shaft (ground teeth), reflecting the studio sharp. The
+	 * reflectivity is F0, the part reflected face on: the Fresnel term raises it to 1 at grazing angles, on the flanks
+	 * seen edge on.
+	 */
+	public static final Color GEAR_STEEL = new Color(60, 64, 72);
 	public static final float GEAR_SHININESS = 70;
+	public static final float GEAR_REFLECTIVITY = 0.55f, GEAR_BLUR = 0.5f;
 	static final Color DARK = new Color(30, 30, 32);
 
 	static final int SEGMENTS = 40;
@@ -87,6 +99,7 @@ public class Shaft extends Element {
 		gear.setColor(GEAR_STEEL);
 		gear.setSpecularColor(STEEL_SPECULAR);
 		gear.setSpecularExp(GEAR_SHININESS);
+		gear.setReflectionMap(textures.studio, GEAR_REFLECTIVITY, GEAR_BLUR);
 		gear.setTransformation(new Translation(new Vector3(0, 0, z)));
 		gears.add(gear);
 		addElement(gear);
@@ -102,6 +115,7 @@ public class Shaft extends Element {
 		key.setColor(new Color(150, 152, 156));
 		key.setSpecularColor(STEEL_SPECULAR);
 		key.setSpecularExp(30);
+		key.setReflectionMap(textures.studio, SHAFT_REFLECTIVITY, SHAFT_BLUR + 1);
 		key.setTransformation(new Translation(new Vector3(0, shaftRadius, (z0 + z1) / 2)));
 		addElement(key);
 		return this;
@@ -138,6 +152,7 @@ public class Shaft extends Element {
 		e.setColor(STEEL);
 		e.setSpecularColor(STEEL_SPECULAR);
 		e.setSpecularExp(STEEL_SHININESS);
+		e.setReflectionMap(textures.studio, SHAFT_REFLECTIVITY, SHAFT_BLUR);
 	}
 
 	/** Turns the shaft to the given angle, in radians, counter-clockwise around Z. */

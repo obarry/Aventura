@@ -17,10 +17,10 @@
 | **What** | A two stage helical gear reducer, as found in a factory: a cast iron casing painted blue and worn, its upper half taken off to show the gears; three shafts on roller bearings, two pairs of helical gears, a name plate. The gears turn slowly, in the ratio of their teeth |
 | **Where** | `com.aventura.demo.gearbox` (12 classes), tests in the same package of the test sources, in the `aventura-demos` module |
 | **Run** | `mvn test-compile exec:java -Dexec.mainClass=com.aventura.demo.gearbox.GearboxShowcase` (from the project root, or the class `GearboxShowcase` run from the IDE) |
-| **Scene** | About 36,500 triangles, 6 computed textures (about 3 MB), 2 directional lights with shadows (key and rim) and an ambient light, a haze |
+| **Scene** | About 36,500 triangles, 8 computed textures (about 4.5 MB, with the specular map of the paint and the environment map of the studio), 2 directional lights (a key light with shadows, a rim light without) and an ambient light, a backdrop in a gradient, a haze |
 | **Cameras** | Helicopter (one lap around the gearbox in 72 s, going up and down, closer and farther), orbit at the mouse, close-up on the first stage |
 | **Animations** | The gears (3 to 48 turns per minute at the input, slowed down to the image rate against the stroboscopic effect), the inner rings and the cages of the bearings, the exploded view (the shafts lifted out of the casing) |
-| **Engine changes** | None: this first version uses the engine as it is. The second step adds the engine features that metal asks for (§9) |
+| **Engine changes** | None for the first version, which used the engine as it was. The second step (December 2026) added to the engine the features that metal asks for, and the demo uses them: specular map, reflection of the environment with the Fresnel term, background gradient, edges over the shading, a light without shadows (§9) |
 
 ## Contents
 
@@ -90,6 +90,9 @@ The demo was then built in this order, each step checked on images rendered with
 3. The textures: the worn paint, the machined faces, the turned steel, the cage, the floor.
 4. The application, `GearboxShowcase`, on the model of StarshipInterior: the lights, the cameras, the exploded view.
 5. The name plate, the tests, the documentation images, this document.
+6. The second step: the engine features for metal (on the `features` branch), then the demo updated to use them: the
+   studio reflected in the metals, the specular map of the paint, the backdrop, the CAD rendering and the technical
+   drawing, the rim light without shadows (§5, §6).
 
 ---
 
@@ -188,10 +191,13 @@ The other demos are places; this one is an object, lit as in a photographer's st
 - a **key light**, warm, from the front left and above (azimuth 235 degrees, elevation 52): the main light, the main
   shadows;
 - a **rim light**, cool and weaker, from behind and lower: it draws the edges of the teeth and the top of the casing, and
-  separates the gearbox from the background;
+  separates the gearbox from the background. It casts no shadow (`setCastShadows(false)`): from behind they would
+  hardly show, and they cost as much as the key light's (§11);
 - an **ambient light**, bluish, which keeps the shadows from going black;
-- a **floor without end**: a large floor in a haze of the color of the background, which swallows it at about 20 m.
-  There is no wall, no horizon: the studio "cyclorama", without its curved backdrop.
+- a **backdrop** in a gradient (`World.setBackgroundGradient()`), dark above, lighter at the horizon, behind the gearbox;
+- a **floor without end**: a large floor in a haze, which swallows it at about 20 m. The haze has no color of its own:
+  it takes for each pixel the color of the backdrop behind it, so that the floor melts into the backdrop without a line
+  at the horizon. There is no wall: the studio "cyclorama".
 
 The camera moves, the lights do not: as the helicopter turns, the highlights slide over the teeth and the shafts.
 
@@ -199,16 +205,37 @@ The camera moves, the lights do not: as the helicopter turns, the highlights sli
 
 | Material | Where | How |
 |---|---|---|
-| Blue paint, worn | The casing | `GearboxTextures.createPaint()`: a blue close to RAL 5010, faded patches and the grain of a sprayed coat; chips gathered in worn areas, showing the red primer at their edge, the cast iron inside, rust at their bottom; scratches; oil stains and runs. Little shine (exponent 12) |
-| Machined cast iron | The joint plane, the faces and the bores of the bosses | `createMachined()`: light gray, the parallel marks of the milling tool, pores, oil. More shine |
-| Turned steel | The shafts, the end plates | `createTurnedSteel()`: the circular marks of the lathe (lines of constant v on a `Tube`) |
-| Polished steel | The gears | No texture: a steel color, slightly blue, and the highest shininess (exponent 70) |
-| Brass, steel | The bearings | `createCage()`: one window of the cage, laid around the axis; `createRingMarking()`: the designation engraved on the rings (§6) |
-| Aluminium | The name plate | `createNamePlate()`: brushed, the text engraved by Java2D |
+| Blue paint, worn | The casing | `GearboxTextures.createPaint()`: a blue close to RAL 5010, faded patches and the grain of a sprayed coat; chips gathered in worn areas, showing the red primer at their edge, the cast iron inside, rust at their bottom; scratches; oil stains and runs. Its **specular map**, computed in the same pass: matte on the paint, shiny on the bare metal of the chips and the scratches, and on the oil (exponent 12) |
+| Machined cast iron | The joint plane, the faces and the bores of the bosses | `createMachined()`: light gray, the parallel marks of the milling tool, pores, oil. The joint plane is an Element of its own (`Slab.splitTop()`): shinier than the paint under it (exponent 30), reflecting the studio blurred |
+| Turned steel | The shafts, the end plates | `createTurnedSteel()`: the circular marks of the lathe (lines of constant v on a `Tube`); reflects the studio a little blurred (reflectivity 0.45, 1.5 levels of mipmaps) |
+| Polished steel | The gears | No texture: a dark steel color, slightly blue, the highest shininess (exponent 70), and the studio reflected sharp (reflectivity 0.55) |
+| Brass, steel | The bearings | `createCage()`: one window of the cage, laid around the axis; `createRingMarking()`: the designation engraved on the rings (§6). The rings and the ends of the rollers reflect the studio |
+| Aluminium | The name plate | `createNamePlate()`: brushed, the text engraved by Java2D; reflects the studio blurred |
 | Concrete | The floor | `createFloor()`: low in contrast, so that it does not take the eye |
 
 Unlike the textures of StarshipInterior, which are gray and take the color of their Element, the paint carries its own
 colors: a chip shows three layers, which one color could not tint. The Elements that wear it are white.
+
+### The studio in the metal
+
+Phong highlights alone make polished steel look like gray plastic: a metal shows little color of its own, most of what
+it shows is what it reflects. The metals of the demo reflect the studio (`Element.setReflectionMap()`), a panorama
+computed by `GearboxTextures.createStudio()` (512 x 256 pixels, equirectangular), which must agree with the scene, or the
+metal would reflect a room that is not there:
+
+- above the horizon, the backdrop, the colors of the background gradient;
+- below, the floor, dark under the gearbox, melting into the backdrop towards the horizon, as the haze does;
+- the **soft boxes** of the lights, where the lights come from: a large warm one for the key light, a tall cool strip
+  for the rim light, a dim card on the other side. They make the long bright reflections that slide over the teeth and
+  the shafts as they turn. The lights of the scene are DirectionalLights, which have no shape: the soft boxes exist only
+  in the metal.
+
+Three choices follow. The **colors of the metals are darker** than they were (the gears from 150 to about 60 of gray):
+the reflection adds its light to theirs. The **blur follows the finish**: sharp on the polished gears and rollers, a
+little blurred on the turned shafts and the ground rings, blurred on the machined faces and the brushed plate (levels of
+the mipmaps of the map). And the **Fresnel term** raises the reflection to 1 at grazing angles: the flanks of the teeth
+seen edge on light up. The paint does not reflect: a faint gloss, visible only at grazing angles, cost a fifth of the
+image, the paint covering much of it (§11).
 
 <p align="center">
   <img src="images/gearbox_side.jpg" alt="Gearbox: the long side" width="400">
@@ -366,14 +393,29 @@ to show the effect.
 
 The shadow maps are kept from one image to the next (`setStaticShadowCasters(true)`): when only the camera moves (the
 helicopter with the gears stopped, the orbit), they are not drawn again. When the gears turn or the gearbox comes apart,
-`gearboxMoved()` tells the two lights (`invalidateShadowMap()`), and both maps are drawn again at each image. This is
+`gearboxMoved()` tells the key light (`invalidateShadowMap()`), and its map is drawn again at each image. This is
 what sets this demo apart from the others, whose maps are kept (TempleRuins, StarshipInterior but for its door): here
 the shadow pass is paid at every image, and it weighed as much as the main pass in the first version (§11).
 
-So the maps are sized for that. They cover only the stage (`setShadowingElement()`): the gearbox and the 2.4 m of floor
-under it where its shadows fall, not the 60 m floor that fades in the haze. The key light has a map of 1024 pixels
-(texels of about 2.3 mm, enough for the shadows of the teeth, PCF smoothing them), the rim light one of 512 pixels: from
-behind, its shadows hardly show, and it casts them only because every directional light does (see §10).
+So the map is sized for that. It covers only the stage (`setShadowingElement()`): the gearbox and the 2.4 m of floor
+under it where its shadows fall, not the 60 m floor that fades in the haze. 1024 pixels give texels of about 2.3 mm,
+enough for the shadows of the teeth, PCF smoothing them. The rim light casts no shadow (`setCastShadows(false)`): from
+behind its shadows hardly showed, and its map, of 512 pixels in the first version, cost as much as the key light's.
+
+### Edges of a CAD software, and a technical drawing
+
+Two renderings of the Rendering menu draw edges (`GearboxShowcase.setRendering()`): the CAD one, thin dark gray edges
+over the shading (`setRenderingLines(true)` and `setEdgeColor()`), and the technical drawing, black edges on faces of a
+single light gray (the `MONOCHROME` rendering type with `setMonochromeColor()`). Both draw only the edges a draftsman
+would draw (`setEdgeAngle(30)`): between faces at more than 30 degrees, the tips of the teeth, the corners of the casing,
+and the silhouettes; not the facets of the round surfaces, nor the edges where the surfaces meet without a crease.
+
+Two details of the model had to change for the edges:
+
+- **The floor around the stage is taken out** of the World in these renderings: its five parts meet in lines that would
+  cross the floor. The floor of the stage stays, a plate under the gearbox.
+- **The ribs are sunk 5 mm into the walls**: their face against the wall was in its plane, and the edges of that face
+  flickered over the wall, drawn and hidden by turns, as two coplanar faces do in the depth buffer.
 
 ### An exploded view made of three Translations
 
@@ -400,8 +442,8 @@ then copied pixel by pixel into a `Texture`, its alpha mixing a dark ink over th
 | `V` | Reverse |
 | `X` | Exploded view / assembled (3 s) |
 | Gears menu | The speed of the input shaft: 3 to 48 turns per minute (the output shows its speed); no stroboscopic effect (on by default: the gears are slowed down to the image rate, see §6) |
-| Rendering menu | Lines, hidden lines (Monochrome), unlit, flat, shading |
-| Effects menu | Textures, mipmapping, specular highlights, shadows, soft shadows, rim light, haze |
+| Rendering menu | In lines: Lines (every triangle), Monochrome (the hidden lines of the engine, every triangle), technical drawing (hidden lines, sharp edges only, §6); shaded: unlit, flat, shading, shading with the edges of a CAD software |
+| Effects menu | Textures, mipmapping, specular highlights, reflections of the metals, Fresnel term, shadows, soft shadows, rim light, backdrop (gradient), haze |
 | `I` | Statistics, with the rendering times of the last lap of the helicopter |
 
 The title of the window shows the camera, the field of view, the speeds of the input and output shafts (the real ones,
@@ -409,8 +451,10 @@ and the speed asked if they are slowed down against the stroboscopic effect), an
 previous one (see TempleRuins): it stops by itself when nothing moves (orbit, gears stopped).
 
 <p align="center">
-  <img src="images/gearbox_hidden_lines.jpg" alt="Gearbox: hidden lines" width="800"><br/>
-  <em>The Monochrome rendering type: the hidden lines of a technical drawing, and the triangles of the model.</em>
+  <img src="images/gearbox_cad.jpg" alt="Gearbox: shading with edges" width="400">
+  <img src="images/gearbox_hidden_lines.jpg" alt="Gearbox: technical drawing" width="400"><br/>
+  <em>Left: the shading with the edges of a CAD software. Right: the technical drawing, hidden lines removed, the sharp
+  edges and the silhouettes only.</em>
 </p>
 
 ---
@@ -419,8 +463,8 @@ previous one (see TempleRuins): it stops by itself when nothing moves (orbit, ge
 
 | Test | What it checks |
 |---|---|
-| `TestGearboxGeometry` | The sizes of a gear (pitch, tip, root, base radiuses; half a pitch on the pitch circle); the web of a wheel, its round holes, without gap nor overlap; the profile turns counter-clockwise; the triangles of a gear face the side of their normals; **the teeth of the gears in mesh never overlap, and touch**, on both stages; the axes are the sum of the pitch radiuses; the kinematics (ratio, directions); the exploded view; the inner ring and the cage of a bearing turn, at Ri / (Ri + Ro) for the cage, its windows square; the notches of a slab and their normals; the tubes |
-| `TestGearboxShowcase` | The scene and its budget of triangles; images rendered without a window from each camera; the helicopter stays above the gearbox and closes its lap; the gears turn with the time; the shadow maps kept while only the camera moves, drawn again when the gears turn; the exploded view; the rim light switched off; no more than a quarter of a tooth per image against the stroboscopic effect |
+| `TestGearboxGeometry` | The sizes of a gear (pitch, tip, root, base radiuses; half a pitch on the pitch circle); the web of a wheel, its round holes, without gap nor overlap; the profile turns counter-clockwise; the triangles of a gear face the side of their normals; **the teeth of the gears in mesh never overlap, and touch**, on both stages; the axes are the sum of the pitch radiuses; the kinematics (ratio, directions); the exploded view; the inner ring and the cage of a bearing turn, at Ri / (Ri + Ro) for the cage, its windows square; the notches of a slab and their normals; a slab and its top split apart; the tubes |
+| `TestGearboxShowcase` | The scene and its budget of triangles; images rendered without a window from each camera; the helicopter stays above the gearbox and closes its lap; the gears turn with the time; the shadow maps kept while only the camera moves, drawn again when the gears turn; the exploded view; the rim light switched off, and casting no shadow; no more than a quarter of a tooth per image against the stroboscopic effect; the materials (the metals reflect the studio, the painted faces have the specular map, the joint planes do not); the specular map follows the chips of the paint; the studio agrees with the scene (the soft box where the key light comes from, the backdrop at the horizon and the zenith, the floor below); the renderings of the Rendering menu (edges, colors, the floor taken out and put back); the backdrop |
 
 `DocumentationImages` renders the images of this document (`gearbox*.jpg`) as the demo does, from its cameras.
 
@@ -431,8 +475,8 @@ previous one (see TempleRuins): it stops by itself when nothing moves (orbit, ge
 ### The second step: engine features for metal
 
 Chosen with Olivier before the demo, in this order (see [BACKLOG §2c](BACKLOG.md#2c-materials-for-metal) and
-[§5](BACKLOG.md#5-rendering-options)), then the demo updated to use them. **Done in the engine in December 2026**, on
-the `features` branch, with the `castShadows` switch of the rim light (§11); the update of the demo comes next:
+[§5](BACKLOG.md#5-rendering-options)), then the demo updated to use them. **Done in December 2026**: in the engine, on
+the `features` branch, with the `castShadows` switch of the rim light (§11), then in the demo (§5, §6):
 
 | Feature | What it brings to the demo | Cost per pixel |
 |---|---|---|
@@ -463,6 +507,13 @@ the `features` branch, with the `castShadows` switch of the rim light (§11); th
 - **At high speeds the gears are slowed down** to the rate of the images, against the stroboscopic effect: the speed
   asked is reached only when the images come fast enough (60 images per second for 48 turns per minute).
 - **No oil, no upper casing**: an open, dry gearbox.
+- **The metals reflect the studio, not each other**: the environment map is far, the same for every point; a gear does
+  not reflect its neighbor, nor the casing around it.
+- **The paint does not reflect**, for the time it would cost (§5), and the bosses have no specular map: their machined
+  faces are in the same `Tube` as their paint, and one specular map per Element would put the chips on the machined
+  faces too.
+- **A few edges flicker** in the CAD rendering and the technical drawing, where two faces touch in the same plane (the
+  name plate, 3 mm off its wall, at a distance; the walls standing on the base).
 - **The wear of the paint does not follow the edges**: the paint is a repeated texture, its chips are spread by noise.
   Real wear is at the edges and the corners, which would need a texture per face, or a mask from the geometry.
 - **The rendering runs on the Swing thread**, as in the other demos.
@@ -471,12 +522,12 @@ the `features` branch, with the `castShadows` switch of the rim light (§11); th
 
 | Limitation of the engine | Effect on the demo | Possible evolution |
 |---|---|---|
-| One shininess per Element | The machined joint plane shines like the painted wall of the same `Slab`; the chips are as dull as the paint | Specular map (feature B) |
-| Phong highlights only, no reflection | Polished steel looks like gray plastic away from the highlights | Reflection map and Fresnel (A, C) |
+| One specular map per Element (feature B, done) | The machined top of a painted `Slab` needs an Element of its own (`splitTop()`); the bosses have no map | A specular map per triangle, like the texture |
+| An environment far away (features A, C, done) | No reflection of the parts in each other | Out of reach of a rasterizer without more passes (a cube map rendered from each part) |
 | The shadow pass is paid at every image when the gears turn, and most of it is a fixed cost per light: all the 36,500 triangles transformed in the space of the light (sequentially), then set up for the rasterization (all of them: the shadow pass does not cull faces) | About 20 ms per light in the workspace, whatever the size of the map: the rim light costs as much as the key light (§11) | **Raised in priority** (November 30): the geometry of the shadow maps in parallel (audit MT5), the culling of the faces of closed Elements in the shadow pass (audit R9), a `castShadows` switch per light (backlog §3) |
-| Every directional light casts shadows | The rim light draws a map it hardly needs: about 40% of the shadow pass | A `castShadows` switch per light (backlog §3) |
+| Every directional light cast shadows (the switch is done) | The rim light drew a map it hardly needs: about 40% of the shadow pass | `setCastShadows(false)`, used by the demo |
 | The shadow maps are drawn again whole when one Element moves | The static casing and floor are drawn again with the gears | A static and a dynamic map per light, the moving casters drawn over a copy of the static one: little gain here, the gears are most of the triangles |
-| A flat background | The studio has no backdrop | Background gradient (E) |
+| The edges are drawn by the rendering thread alone (feature D, done) | The CAD rendering is the slowest of the demo (§11) | Edges drawn by bands of the screen, like the faces (performance audit) |
 | `Box` maps its texture once per face | New shapes were needed for the walls (`Slab`) | Texture repetition per face, in world units |
 
 ---
@@ -541,3 +592,24 @@ On six images of the flight (same workspace, first version, each line adding to 
 
 The main pass: two lights per pixel with their shadow lookups (nine with soft shadows), a texture read with
 mipmapping. The numbers are noisy, up to 20 % (the workspace is shared: the haze cannot cost time when it is off).
+
+### The second step (December 2026)
+
+Same workspace, 48 images along the lap of the helicopter with the gears turning, the new engine in both cases:
+
+| Version | ms per image |
+|---|---|
+| The first version of the demo (the rim light with its shadows) | 222 to 235 |
+| The second step: the rim light without shadows, the metals reflecting the studio, the specular map, the backdrop | 215 to 217 |
+| The same, reflections off (Effects menu) | 205 |
+| The same, the paint reflecting too (reflectivity 0.06, tried and dropped) | 248 to 264 |
+| CAD rendering (edges over the shading) | 311 |
+| Technical drawing | 45 |
+
+The shadows of the rim light saved about 20 ms, the reflections of the metals cost about 10: the image is a little
+faster than before, and looks like metal. A reflection is not free: the direction of the reflection, an `atan2` and an
+`asin` for the map, and a read in two levels of its mipmaps when it is blurred, at every pixel of a reflective surface.
+On the gears and the shafts, a small part of the image, it is cheap; on the paint, which covers much of it, it cost 20 %
+for a faint gloss, and was dropped. The CAD rendering is slower because the edges are drawn by the rendering thread
+alone: the whole rasterization then runs on one core (see §10). The technical drawing is fast: no lighting, no texture,
+no shadow.

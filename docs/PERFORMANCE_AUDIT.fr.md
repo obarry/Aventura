@@ -1299,8 +1299,10 @@ principale, `GearboxShowcase` pour la géométrie des passes d'ombre (son monde 
 élimination, même règle : supprimer le travail avant de le partager), et MT5 reste à l'étape 2, désormais justifiée.
 
 **Mise à jour (décembre 2026).** N8 est fait, sur `features` : `ShadowingLight.setCastShadows(false)` (voir DESIGN.md §6,
-Light types). `GearboxShowcase` l'utilisera pour son contre-jour lors de la mise à jour de la démo. R9 et MT5 restent à
-faire, sur `perf-multithreading`. Une constatation du même travail : une liste de dessin avec des arêtes
-(`setRenderingLines(true)`, ou `MONOCHROME`) est rastérisée par le seul thread de rendu, faces comprises (voir BACKLOG
-§5) : les arêtes testées en profondeur écrivent leurs pixels directement et pourraient elles aussi être dessinées par
-bandes.
+Light types). `GearboxShowcase` l'utilise pour son contre-jour depuis sa mise à jour : environ 20 ms de moins par image
+dans l'espace de travail, sur un tour de l'hélicoptère avec les engrenages en rotation (voir GEARBOX.md §11, The second
+step). R9 et MT5 restent à faire, sur `perf-multithreading`. Une constatation du même travail : une liste de dessin avec
+des arêtes (`setRenderingLines(true)`, ou `MONOCHROME`) est rastérisée par le seul thread de rendu, faces comprises (voir
+BACKLOG §5) : les arêtes testées en profondeur écrivent leurs pixels directement et pourraient elles aussi être
+dessinées par bandes. Le rendu CAO de la boîte de vitesses le mesure : 311 ms par image contre 217 pour l'ombrage seul,
+sur 2 cœurs.
