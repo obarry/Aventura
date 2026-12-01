@@ -162,6 +162,12 @@ public class RenderEngine {
 
 	// The atmosphere (haze with the distance) -- same construction, used if RenderContext.isAtmosphere() and the World has an Atmosphere
 	private AtmosphereRenderer atmosphereRenderer;
+	private BackgroundRenderer backgroundRenderer;
+	// The topologies of the edges of the Elements (RenderContext.setEdgeAngle()), computed once per Element, and the
+	// one of the Element being prepared, with the index of the triangle being prepared in it
+	private final java.util.Map<Element, EdgeTopology> edgeTopologies = new java.util.WeakHashMap<Element, EdgeTopology>(); // Element keeps the identity equals()
+	private EdgeTopology edgeTopology = null;
+	private int triangleIndex = 0;
 	
 	/**
 	 * Create a Rendering Engine with required dependencies and context
@@ -203,6 +209,7 @@ public class RenderEngine {
 		screenLineRenderer = new ScreenLineRenderer(perspectiveContext, viewProjection, v);
 		lightGlowRenderer = new LightGlowRenderer(perspectiveContext, viewProjection, v);
 		atmosphereRenderer = new AtmosphereRenderer(perspectiveContext, v);
+		backgroundRenderer = new BackgroundRenderer(perspectiveContext, v);
 	}
 
 	/**
@@ -281,6 +288,10 @@ public class RenderEngine {
 		// Initialize backbuffer in the GUIView
 		guiView.setBackgroundColor(world.getBackgroundColor());
 		guiView.initView();
+		// The background gradient, if any, over the flat background color: the scene is then drawn over it
+		if (world.getBackgroundGradient() != null) {
+			backgroundRenderer.render(world.getBackgroundGradient(), camera, getBandRasterizer());
+		}
 		
 		// zBuffer clear (if applicable) -- mainZBuffer is built once, in the constructor; only
 		// cleared here, every frame, rather than reallocated (as the legacy per-frame
@@ -327,6 +338,7 @@ public class RenderEngine {
 				
 				for (int i = 0; i < shadowingLights.size(); i++) { // Loop on all Shadowing lights
 					if (!shadowingLights.get(i).isEnabled()) continue; // Switched off: no shadow map to draw (the last one is kept)
+					if (!shadowingLights.get(i).isCastShadows()) continue; // Lights, but casts no shadow (setCastShadows())
 					if (Tracer.info) Tracer.traceInfo(this.getClass(), "Shadowing Light #" + i + " : "+shadowingLights.get(i));
 
 					// Initiate the Shadowing by calculating the light(s) camera/projection matrix(ces)
@@ -360,7 +372,7 @@ public class RenderEngine {
 		// The haze of the distance, if enabled (RenderContext) and defined by the World: needs the depth of the pixels, so not
 		// available in LINE rendering (no ZBuffer). Before the landmarks and the visible lights, which it must not fade.
 		if (renderContext.isAtmosphere() && world.getAtmosphere() != null && world.getAtmosphere().isActive() && renderContext.getRenderingType() != RenderingType.LINE) {
-			atmosphereRenderer.render(world.getAtmosphere(), world.getBackgroundColor(), camera, mainZBuffer, getBandRasterizer());
+			atmosphereRenderer.render(world.getAtmosphere(), world.getBackgroundColor(), world.getBackgroundGradient(), camera, mainZBuffer, getBandRasterizer());
 		}
 
 		// Display the landmarks if enabled (RenderContext)
@@ -424,6 +436,20 @@ public class RenderEngine {
 	 * @since Nov 2026
 	 */
 	protected void prepare(Element e, Color c, Color emissionColor, Texture emissionMap) {
+		prepare(e, c, SurfaceInheritance.NONE.withEmission(emissionColor, emissionMap));
+	}
+
+	/**
+	 * Geometry stage of a single Element and all its sub-elements recursively, with what its surface inherits from the
+	 * parent Elements: its emission, specular map and reflection (see SurfaceInheritance). Like the color, what an
+	 * Element sets overrides what it inherits, and passes down to its sub-elements.
+	 *
+	 * @param e         the Element to prepare
+	 * @param c         the color inherited from the parent Elements (may be null)
+	 * @param inherited what the surface inherits from the parent Elements
+	 * @since Dec 2026
+	 */
+	private void prepare(Element e, Color c, SurfaceInheritance inherited) {
 		
 		if (Tracer.info) Tracer.traceInfo(this.getClass(), "Rendering Element: "+e.getName());			
 		// Count Element stats
@@ -432,9 +458,8 @@ public class RenderEngine {
 		// Take color of the element else take super-element color passed in parameters
 		Color col = c;
 		if (e.getColor() != null) col = e.getColor();
-		// Same for the emission (color and map are inherited apart)
-		if (e.getEmissionColor() != null) emissionColor = e.getEmissionColor();
-		if (e.getEmissionMap() != null) emissionMap = e.getEmissionMap();
+		// Same for the emission (color and map are inherited apart), the specular map and the reflection
+		SurfaceInheritance surface = inherited.of(e);
 		
 		// Single call replaces the legacy setModel()+calculateNormalMatrix()+calculateMVPMatrix()
 		// trio -- see ElementTransform.setModel()'s Javadoc.
@@ -444,11 +469,15 @@ public class RenderEngine {
 		boolean clipNormals = perspectiveContext.getPerspectiveType() == PerspectiveType.ORTHOGRAPHIC;
 		elementTransform.transformElement(e, true, clipNormals);
 				
+		// The neighbors of the edges of its triangles, if only the sharp edges are to be drawn (see addEdges())
+		edgeTopology = sharpEdgesOnly() && e.getNbTriangles() > 0 ? edgeTopology(e) : null;
+
 		// Now all vertices of this Element are "transformed" into Clip coordinates, then process each Triangle
 		for (int j=0; j<e.getTriangles().size(); j++) {
 			
 			// Render triangle 
-			prepare(e.getTriangle(j), col, e.getSpecularExp(), e.getSpecularColor(), e.isClosed(), emissionColor, emissionMap);
+			triangleIndex = j;
+			prepare(e.getTriangle(j), col, e.getSpecularExp(), e.getSpecularColor(), e.isClosed(), surface);
 			
 			// Count Triangles stats (total, all triangles whatever in or out view frustum)
 			nbt++;
@@ -460,7 +489,7 @@ public class RenderEngine {
 			for (int i=0; i<e.getSubElements().size(); i++) {
 				// Recursive call
 				//render(e.getSubElements().get(i), model, col);
-				prepare(e.getSubElements().get(i), col, emissionColor, emissionMap);
+				prepare(e.getSubElements().get(i), col, surface);
 			}
 		} else { // Leaf
 			if (Tracer.info) Tracer.traceInfo(this.getClass(), "Element #"+e.getName()+" has no sub elements.");			
@@ -493,10 +522,18 @@ public class RenderEngine {
 	 * @since Nov 2026
 	 */
 	protected void prepare(Triangle t, Color c, float se, Color sc, boolean isClosedElement, Color emissionColor, Texture emissionMap) {
-		
+		prepare(t, c, se, sc, isClosedElement, SurfaceInheritance.NONE.withEmission(emissionColor, emissionMap));
+	}
+
+	/**
+	 * Geometry stage of a single Triangle, with what its surface inherits from its Element (see SurfaceInheritance);
+	 * the emission of the triangle, if set, overrides the one of the Element.
+	 * @since Dec 2026
+	 */
+	private void prepare(Triangle t, Color c, float se, Color sc, boolean isClosedElement, SurfaceInheritance inherited) {
+
 		// Same priority for the emission: the triangle, then the Element
-		if (t.getEmissionColor() != null) emissionColor = t.getEmissionColor();
-		if (t.getEmissionMap() != null) emissionMap = t.getEmissionMap();
+		SurfaceInheritance surface = inherited.of(t);
 
 		//if (Tracer.function) Tracer.traceFunction(this.getClass(), "Render triangle");
 		
@@ -542,14 +579,14 @@ public class RenderEngine {
 						// color) only to hide what is behind them, then edges always drawn, depth-tested.
 						Color fill = renderContext.getMonochromeColor() != null ? renderContext.getMonochromeColor() : world.getBackgroundColor();
 						prepareUnlitTriangle(t, fill, false);
-						drawList.next(DrawList.Kind.EDGES_DEPTH_TESTED, t).lineColor = color != null ? color : Color.WHITE;
+						addEdges(t, color != null ? color : Color.WHITE);
 						break;
 					case UNLIT:
 						// Base color (or texture) without any lighting; edges only if enabled, depth-tested, and
 						// darker than the face color (with no shading, edges of the face color would be invisible).
 						prepareUnlitTriangle(t, color, renderContext.isTextureProcessing());
 						if (renderContext.isRenderingLines()) {
-							drawList.next(DrawList.Kind.EDGES_DEPTH_TESTED, t).lineColor = (color != null ? color : Color.WHITE).darker();
+							addEdges(t, (color != null ? color : Color.WHITE).darker());
 						}
 						break;
 					case FLAT:
@@ -557,22 +594,22 @@ public class RenderEngine {
 						// regardless of isTriangleNormal() -- genuine faceted/angular shading.
 						prepareShadedTriangle(t, color, se, sc, false,
 								renderContext.isTextureProcessing(),
-								renderContext.isShadowing(), emissionColor, emissionMap);
+								renderContext.isShadowing(), surface);
 						break;
 					case INTERPOLATE:
 						// Draw triangles with shading and interpolation on the triangle face -> Gouraud's Shading
 						prepareShadedTriangle(t, color, se, sc, true,
 								renderContext.isTextureProcessing(),
-								renderContext.isShadowing(), emissionColor, emissionMap);
+								renderContext.isShadowing(), surface);
 						break;
 					default:
 						// Invalid rendering type
 						break;
 					}
 
-					// Superimpose lines when enabled on the lit rendering types (not depth-tested, as before)
+					// Superimpose lines when enabled on the lit rendering types: depth-tested, hidden by the faces in front
 					if (renderContext.isRenderingLines() && isLitRenderingType(renderContext.getRenderingType())) {
-						drawList.next(DrawList.Kind.EDGES, t).lineColor = color;
+						addEdges(t, color != null ? color : Color.WHITE);
 					}
 
 					// If DISPLAY_NORMALS is activated then renderContext normals
@@ -655,12 +692,14 @@ public class RenderEngine {
 	 *                    triangle itself already forces flat via isTriangleNormal()
 	 * @param texture     whether to sample t's texture (if it has one) at all
 	 * @param shadows     whether shadow-map testing is applied for this triangle's lighting
-	 * @param emissionColor the light emitted by the surface, or the tint of its emission map; may be null
-	 * @param emissionMap the emission map, read at the texture coordinates of t (only if it has some and the
-	 *                    textures are processed); may be null
+	 * @param surface     what the surface inherits: its emission (a color, or the tint of its emission map; a map read
+	 *                    at the texture coordinates of t, only if it has some and the textures are processed), its
+	 *                    specular map (same conditions), its reflection of the environment
 	 */
 	private void prepareShadedTriangle(Triangle t, Color color, float se, Color sc, boolean interpolate, boolean texture, boolean shadows,
-			Color emissionColor, Texture emissionMap) {
+			SurfaceInheritance surface) {
+		Color emissionColor = surface.emissionColor;
+		Texture emissionMap = surface.emissionMap;
 
 		// Resolve which 3 normals to interpolate -- see this method's Javadoc.
 		Vector3 normal1, normal2, normal3;
@@ -695,12 +734,26 @@ public class RenderEngine {
 			material.setEmission(emissionColor, map, t.getTextureOrientation(), map != null && renderContext.isMipmapping());
 		}
 
+		// The specular map: read at the same texture coordinates, like the emission map
+		boolean useSpecularMap = surface.specularMap != null && texture && t.hasTextureCoordinates() && se > 0;
+		if (useSpecularMap) {
+			if (renderContext.isMipmapping()) surface.specularMap.buildMipmaps();
+			material.setSpecularMap(surface.specularMap, t.getTextureOrientation(), renderContext.isMipmapping());
+		}
+
+		// The reflection of the environment: read in the direction of the reflection, it needs no texture coordinates.
+		// A blurred reflection reads the mipmaps of the map, built here once, before the rasterization threads read them.
+		if (surface.reflectionMap != null && surface.reflectivity > 0 && renderContext.isReflections()) {
+			if (surface.reflectionBlur > 0) surface.reflectionMap.buildMipmaps();
+			material.setReflection(surface.reflectionMap, surface.reflectivity, surface.reflectionBlur, renderContext.isFresnel());
+		}
+
 		DrawList.Command command = drawList.next(DrawList.Kind.FILL_SHADED, t);
 		command.normal1 = normal1;
 		command.normal2 = normal2;
 		command.normal3 = normal3;
 		command.material = material;
-		command.textured = useTexture || useEmissionMap;
+		command.textured = useTexture || useEmissionMap || useSpecularMap;
 		command.shadows = shadows;
 	}
 
@@ -772,7 +825,7 @@ public class RenderEngine {
 				screenLineRenderer.drawTriangleEdges(t, command.lineColor);
 				break;
 			case EDGES_DEPTH_TESTED:
-				screenLineRenderer.drawTriangleEdgesDepthTested(t, command.lineColor, mainZBuffer);
+				screenLineRenderer.drawTriangleEdgesDepthTested(t, command.lineColor, mainZBuffer, command.edgeMask);
 				break;
 			case NORMALS:
 				displayNormalVectors(t);
@@ -856,6 +909,85 @@ public class RenderEngine {
 		} else {
 			rasterizer.rasterize(t, command.normal1, command.normal2, command.normal3, tx1, tx2, tx3, consumer);
 		}
+	}
+
+	/**
+	 * @return true if only the sharp edges, the borders and the silhouettes are to be drawn (RenderContext.setEdgeAngle())
+	 */
+	private boolean sharpEdgesOnly() {
+		return renderContext.getEdgeAngle() > 0;
+	}
+
+	/**
+	 * The topology of the edges of an Element (see EdgeTopology), computed the first time it is asked for, and again if
+	 * the Element has a different number of triangles.
+	 */
+	private EdgeTopology edgeTopology(Element e) {
+		EdgeTopology topology = edgeTopologies.get(e);
+		if (topology == null || !topology.isFor(e)) {
+			topology = new EdgeTopology(e);
+			edgeTopologies.put(e, topology);
+		}
+		topology.setSharpAngle(renderContext.getEdgeAngle());
+		return topology;
+	}
+
+	/**
+	 * Adds the edges of a triangle to the DrawList, depth-tested, in the color of the RenderContext if it has one (else
+	 * the given one). Every edge, or with an edge angle (RenderContext.setEdgeAngle()), only those a draftsman would draw:
+	 * <ul>
+	 * <li>a border (no triangle on the other side), or an edge of more than two triangles;</li>
+	 * <li>a sharp edge (the faces on its sides make an angle above the edge angle), drawn once: by the triangle of
+	 *     the smaller index, or by this one if the other is not drawn (turned away, out of the view);</li>
+	 * <li>a silhouette: the triangle on the other side is turned away from the eye.</li>
+	 * </ul>
+	 */
+	private void addEdges(Triangle t, Color color) {
+		Color lineColor = renderContext.getEdgeColor() != null ? renderContext.getEdgeColor() : color;
+		int mask = 7;
+		if (edgeTopology != null) {
+			mask = 0;
+			int i = triangleIndex;
+			for (int k = 0; k < 3; k++) {
+				int n = edgeTopology.neighbor(i, k);
+				boolean draw;
+				if (n < 0) {
+					draw = edgeTopology.isSharp(i, k); // A border, or more than two faces (but not of a degenerate triangle)
+				} else if (edgeTopology.isSharp(i, k)) {
+					draw = i < n || !isDrawnFace(edgeTopology.getTriangle(n));
+				} else {
+					draw = facesAwayFromEye(edgeTopology.getTriangle(n)); // A silhouette
+				}
+				if (draw) mask |= 1 << k;
+			}
+			if (mask == 0) return;
+		}
+		DrawList.Command command = drawList.next(DrawList.Kind.EDGES_DEPTH_TESTED, t);
+		command.lineColor = lineColor;
+		command.edgeMask = mask;
+	}
+
+	/** @return true if the triangle is drawn: in the view, and not turned away from the eye */
+	private boolean isDrawnFace(Triangle t) {
+		return t.isInViewFrustum() && !facesAwayFromEye(t);
+	}
+
+	/**
+	 * @return true if the face of the triangle (its geometric normal, from the order of its vertices, turned like the
+	 *         normals of its vertices) is turned away from the eye (frustum) or from the direction of the view
+	 *         (orthographic)
+	 */
+	private boolean facesAwayFromEye(Triangle t) {
+		if (t.getNormal() == null) t.calculateNormal();
+		elementTransform.transformNormal(t);
+		// Turned like the normals of its vertices, if they point the other way (the triangles of a Sphere are wound
+		// inwards, their vertex normals point outwards): the side of the face is the side it is shaded from
+		Vector3 normal = t.isTriangleNormal() ? t.getWorldNormal() : orientLikeVertexNormals(t.getWorldNormal(), t);
+		if (perspectiveContext.getPerspectiveType() == PerspectiveType.ORTHOGRAPHIC) {
+			Vector4 forward = camera.getForward();
+			return normal.getX() * forward.getX() + normal.getY() * forward.getY() + normal.getZ() * forward.getZ() > 0;
+		}
+		return facesAway(normal, t.getV1().getWorldPos());
 	}
 
 	/**

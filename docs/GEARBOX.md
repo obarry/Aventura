@@ -431,7 +431,8 @@ previous one (see TempleRuins): it stops by itself when nothing moves (orbit, ge
 ### The second step: engine features for metal
 
 Chosen with Olivier before the demo, in this order (see [BACKLOG §2c](BACKLOG.md#2c-materials-for-metal) and
-[§5](BACKLOG.md#5-rendering-options)), then the demo updated to use them:
+[§5](BACKLOG.md#5-rendering-options)), then the demo updated to use them. **Done in the engine in December 2026**, on
+the `features` branch, with the `castShadows` switch of the rim light (§11); the update of the demo comes next:
 
 | Feature | What it brings to the demo | Cost per pixel |
 |---|---|---|

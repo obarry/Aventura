@@ -51,6 +51,7 @@ public class World {
 		
 	// Color Management
 	protected Color backgroundColor = Color.BLACK; // Color of the background ("sky")
+	protected BackgroundGradient backgroundGradient = null; // A gradient instead of the flat color, see setBackgroundGradient()
 	protected Color worldColor = Color.WHITE; // Color of the world's elements unless specified at Element or Vertex level (lowest level priority)
 
 	protected Atmosphere atmosphere = null; // The air of this world (haze with the distance, fogs), drawn if RenderContext.setAtmosphere(true)
@@ -130,6 +131,32 @@ public class World {
 	
 	public Color getBackgroundColor() {
 		return backgroundColor;
+	}
+
+	/**
+	 * Draws the background as a gradient, by the elevation of the direction of each pixel, instead of the flat
+	 * background color (see BackgroundGradient): a studio backdrop, a sky. The background color stays the one of the
+	 * fills that need a single color (the faces of the MONOCHROME rendering, the haze of the views without access to
+	 * their pixels): best close to the color of the horizon.
+	 *
+	 * @param gradient the gradient, or null for the flat background color (the default)
+	 * @since Dec 2026
+	 */
+	public void setBackgroundGradient(BackgroundGradient gradient) {
+		this.backgroundGradient = gradient;
+	}
+
+	/**
+	 * A gradient from the zenith to the horizon to the nadir (see setBackgroundGradient(BackgroundGradient)).
+	 * @since Dec 2026
+	 */
+	public void setBackgroundGradient(Color zenith, Color horizon, Color nadir) {
+		setBackgroundGradient(new BackgroundGradient(zenith, horizon, nadir));
+	}
+
+	/** @return the background gradient, or null for a flat background color */
+	public BackgroundGradient getBackgroundGradient() {
+		return backgroundGradient;
 	}
 	
 	/**
@@ -342,7 +369,7 @@ public class World {
 		world += "* All Triangles: " + getNbAllTriangles() + "\n";
 		world += "* Direct Element's Vertices: " + getNbVertices() + "\n";
 		world += "* All Vertices: " + getNbAllVertices() + "\n";
-		world += "* Background color: " + getBackgroundColor() + "\n";
+		world += "* Background color: " + getBackgroundColor() + (backgroundGradient != null ? ", " + backgroundGradient : "") + "\n";
 		world += "* World color: " + getColor() + "\n";
 		return world;
 		//return "World name: "+name+"\nElements: "+getNbElements()+", Triangles: "+getNbTriangles()+", Vertices: "+getNbVertices()+"\nBackground color: "+backgroundColor+"\nWorld color: "+worldColor;		

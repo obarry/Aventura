@@ -42,6 +42,7 @@ import com.aventura.view.GUIView;
  * The "normal rendering" FragmentConsumer: for each fragment, combines the
  * ambient contribution with each ShadowingLight's diffuse + specular
  * contribution (optionally weighted by that light's shadow factor), adds the
+ * reflection of the environment (Material.accumulateReflection()) and the
  * light the surface emits by itself (Material.emissionAt()), draws the
  * resulting pixel, and updates the ZBuffer.
  *
@@ -93,8 +94,9 @@ public class ShadingConsumer implements FragmentConsumer {
 		Color baseColor = material.baseColorAt(fragment);
 		Vector3 normal = fragment.getNormal().normalize();
 		boolean specular = lighting.hasSpecular() && material.specularExponent() > 0;
+		boolean reflection = material.hasReflection();
 		Vector4 eye = camera.getEye();
-		Vector3 viewerDirection = specular
+		Vector3 viewerDirection = specular || reflection
 				? new Vector3(eye.getX() - position.getX(), eye.getY() - position.getY(), eye.getZ() - position.getZ()).normalize()
 				: null;
 
@@ -126,7 +128,7 @@ public class ShadingConsumer implements FragmentConsumer {
 				}
 
 				float lightFactor = 1f;
-				if (shadowsEnabled) {
+				if (shadowsEnabled && light.isCastShadows()) { // A light that casts no shadow has no map to read
 					lightFactor = light.shadowFactorAt(position, normal, dotNL);
 					if (lightFactor <= 0) {
 						continue; // Fully in shadow for this light -- nothing to add
@@ -140,6 +142,11 @@ public class ShadingConsumer implements FragmentConsumer {
 			}
 		}
 
+		// The reflection of the surroundings (Material.accumulateReflection()): an environment far away, not shadowed
+		if (reflection) {
+			material.accumulateReflection(fragment, normal, viewerDirection, accumulator);
+		}
+
 		// The light the surface emits by itself (Material.emissionAt()): added whatever the lights and the shadows
 		Color emission = material.emissionAt(fragment);
 		if (emission != null) {
@@ -149,4 +156,4 @@ public class ShadingConsumer implements FragmentConsumer {
 		view.drawPixel(fragment.getScreenX(), fragment.getScreenY(), accumulator.toRGB());
 		zBuffer.update(fragment.getScreenX(), fragment.getScreenY(), fragment.getZ());
 	}
-}
+}

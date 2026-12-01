@@ -128,7 +128,23 @@ STARSHIP_INTERIOR.md become cheap. A visual test program and a pixel test (a lay
 Asked for by the `GearboxShowcase` demo (see [GEARBOX.md §9](GEARBOX.md#9-features-that-could-be-added)), whose
 first version uses the engine as it is: polished steel lit by Phong highlights alone looks like gray plastic, and a
 worn casing cannot be matte where it is painted and shiny where it is chipped. Three features, in this order, each
-with its unit tests and a visual test program, then the demo updated to use them (and the other demos where they help):
+with its unit tests and a visual test program, then the demo updated to use them (and the other demos where they help).
+
+**Done (December 2026), on `features`: B, A and C** (see [DESIGN.md §6, Metals](DESIGN.md#metals-reflection-of-the-environment-and-fresnel-term)).
+`Element.setSpecularMap()`; `Element.setReflectionMap(map, reflectivity [, blur])`, equirectangular, tinted by the
+specular color and map, in `FLAT` and `INTERPOLATE`, blurred by a level of the mipmaps; the Fresnel term on the
+reflection; `RenderContext.setReflections()`, `setFresnel()`. The emission, the specular map and the reflection are
+inherited down the Elements by one object (`SurfaceInheritance`). Unit tests `TestMetalMaterials`, visual test program
+`com.aventura.test.TestMetalsAndEdges`. Left for later:
+- the Fresnel term on the specular highlights too (it would change the images of every scene with highlights: to be
+  made an option);
+- a "gloss" channel in the specular map (the exponent per texel);
+- a cube map for the environment (no distortion at the poles), and a blur from the derivatives of R rather than a
+  fixed level;
+- the update of the demos: `GearboxShowcase` first (its gears, its chipped paint), then the plates of
+  `StarshipInterior` and the stones of `TempleRuins`.
+
+The proposals, as they were written:
 
 - **B. Specular map.** The strength of the highlight per texel, a `SurfaceMap` laid with the texture coordinates of the
   triangle (like the emission map): `Element.setSpecularMap()`. The hook exists: `Material.specularColorAt(Fragment)`
@@ -194,10 +210,10 @@ with its unit tests and a visual test program, then the demo updated to use them
   maps (key 1024, rim 512, see [GEARBOX.md §11](GEARBOX.md#11-performance)) removed a third of it; what remains, about
   20 ms per light in the workspace whatever the size of the map, is the geometry of the shadow pass (transformation
   of every vertex in the rendering thread alone, setup of every triangle, none culled). In order of effort:
-  1. **A `castShadows` switch per light** (`ShadowingLight.setCastShadows(boolean)`, on by default): a light that lights
-     and casts no shadow, no map, no shadow lookup. The rim light of the gearbox, the fill lights of a studio, the
-     small point lights of `StarshipInterior`. -40% of the shadow pass of the gearbox. **Effort** small: to be done with
-     the materials of §2c, on `features`.
+  1. **Done (December 2026), on `features`: a `castShadows` switch per light** (`ShadowingLight.setCastShadows(boolean)`,
+     on by default): a light that lights and casts no shadow, no map, no shadow lookup. The rim light of the gearbox,
+     the fill lights of a studio, the small point lights of `StarshipInterior`. -40% of the shadow pass of the gearbox.
+     Tested by `TestCastShadows`.
   2. **Culling of the faces in the shadow pass** (audit R9): for a closed Element, only the faces turned towards the
      light (or away from it, which also reduces the acne): about half of the triangles. **Effort** small to medium, on
      `perf-multithreading`.
@@ -297,16 +313,22 @@ Follow-ups identified while doing it:
 - Depth-tested edges (`MONOCHROME`, `UNLIT` with lines): the tolerances
   `ScreenLineRenderer.EDGE_DEPTH_BIAS_FRUSTUM` (1 %) and `EDGE_DEPTH_BIAS_ORTHOGRAPHIC` are empirical.
   Edges on faces seen at a grazing angle may look dashed.
-- The overlay lines of `FLAT` and `INTERPOLATE` (`setRenderingLines(true)`) are still drawn without
-  depth test, as before: they could use the depth-tested edges too.
-  Asked for by the `GearboxShowcase` demo (**D**, after the materials of §2c): the edges of the triangles over the
-  shading, depth-tested, for the look of a CAD rendering. The edges of `MONOCHROME` already are: the same pass over
-  `FLAT` and `INTERPOLATE`, with a color and an option to draw only the sharp edges (the angle between the normals
-  of the two triangles above a threshold) rather than every triangle.
-- **E. Background gradient** (asked for by `GearboxShowcase`, after §2c): the `World` background is one color. A
-  vertical gradient (two or three colors, by the direction of the view through each pixel, so that it moves with the
-  camera like a sky) would give the studio backdrop of a product shot, and a sky to the outdoor demos. Only the empty
-  pixels are concerned; the haze must take the color of the gradient behind it, not the flat background.
+- **Done (December 2026), on `features`: D, the edges over the shading.** The overlay lines of `FLAT` and
+  `INTERPOLATE` (`setRenderingLines(true)`) are depth-tested, like those of `MONOCHROME` and `UNLIT`;
+  `RenderContext.setEdgeColor()`; `setEdgeAngle(degrees)` draws only the sharp edges, the borders and the silhouettes,
+  for every type that draws edges (`EdgeTopology`, see [DESIGN.md §9](DESIGN.md#9-configuration-the-two-contexts)).
+  Tested by `TestSharpEdges`. Left for later:
+  - a list with edges is still rasterized by the rendering thread alone (the lines were drawn through the Graphics2D of
+    the view): with `setRenderingLines(true)` the faces lose the multithreading. The depth-tested edges write the
+    pixels directly (`drawPixel()`), so they could be drawn by bands too;
+  - the creases of the silhouettes are found from the facing of the neighbor triangle at each frame: a cost per edge
+    of the visible triangles (a normal transformed), small but not cached;
+  - thicker or antialiased lines.
+- **Done (December 2026), on `features`: E, the background gradient.** `World.setBackgroundGradient(zenith, horizon,
+  nadir)`: blended by the sine of the elevation of the direction of each pixel, so that it moves with the camera like
+  a sky; painted before the scene by `BackgroundRenderer` (every rendering type, rows by threads); the haze without a
+  color of its own fades into the gradient behind each pixel. Tested by `TestBackgroundGradient`. Next: a sky with a
+  sun glow (lighter towards the sun), and the gradient in the outdoor demos (`TempleRuins`).
 
 ## 5b. Atmospheric perspective (distance fog)
 

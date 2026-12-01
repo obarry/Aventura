@@ -28,9 +28,11 @@ package com.aventura.model.material;
 import java.awt.Color;
 
 import com.aventura.engine.Fragment;
+import com.aventura.math.vector.Vector3;
 import com.aventura.model.texture.Texture;
 import com.aventura.model.world.triangle.Triangle;
 import com.aventura.tools.color.ColorTools;
+import com.aventura.tools.color.RGBAccumulator;
 
 /**
  * What the materials of the engine share: the specular color and exponent, the ambient reflectivity, the emission,
@@ -68,15 +70,34 @@ public abstract class AbstractMaterial implements Material {
 	protected int emissionMapOrientation = Triangle.TEXTURE_ISOTROPIC;
 	protected boolean emissionMapMipmapping = false;
 
+	// The specular map (see setSpecularMap()): null for a uniform specular color
+	protected Texture specularMap = null;
+	protected int specularMapOrientation = Triangle.TEXTURE_ISOTROPIC;
+	protected boolean specularMapMipmapping = false;
+
+	// The reflection of the environment (see setReflection()): null for none
+	protected Texture reflectionMap = null;
+	protected float reflectivity = 0;
+	protected float reflectionLog2PixelSize = 0; // The level of the mipmaps to read, as Texture.getInterpolatedColor() wants it
+	protected boolean reflectionBlurred = false;
+	protected boolean fresnel = true;
+
 	protected AbstractMaterial(Color specularColor, float specularExponent, float ambientReflectivity) {
 		this.specularColor = specularColor;
 		this.specularExponent = specularExponent;
 		this.ambientReflectivity = ambientReflectivity;
 	}
 
+	/**
+	 * The specular color at this fragment: the specular color of the material, multiplied by its specular map if it has
+	 * one and the fragment has texture coordinates (see setSpecularMap()).
+	 */
 	@Override
 	public Color specularColorAt(Fragment fragment) {
-		return specularColor;
+		if (specularMap == null || specularColor == null || !fragment.hasTexCoord()) {
+			return specularColor;
+		}
+		return ColorTools.multColors(specularColor, read(specularMap, fragment, specularMapOrientation, specularMapMipmapping));
 	}
 
 	@Override
@@ -140,6 +161,124 @@ public abstract class AbstractMaterial implements Material {
 		}
 		Color sample = read(emissionMap, fragment, emissionMapOrientation, emissionMapMipmapping);
 		return emissionColor != null ? ColorTools.multColors(emissionColor, sample) : sample;
+	}
+
+	// ------------------------------------------------------------------
+	// Specular map
+	// ------------------------------------------------------------------
+
+	/**
+	 * Gives this surface a specular map, read at the texture coordinates of the fragment, that multiplies the specular
+	 * color texel by texel: black, no highlight; white, the full specular color (see Element.setSpecularMap()).
+	 *
+	 * @param map         the specular map, or null for a uniform specular color
+	 * @param orientation how the texture coordinates are interpolated, as for the texture of the triangle
+	 * @param mipmapping  true to read the map at the level of detail of the pixel; its mipmaps must be built
+	 * @return this material, to chain the call
+	 * @since Dec 2026
+	 */
+	public AbstractMaterial setSpecularMap(Texture map, int orientation, boolean mipmapping) {
+		this.specularMap = map;
+		this.specularMapOrientation = orientation;
+		this.specularMapMipmapping = mipmapping;
+		return this;
+	}
+
+	public Texture getSpecularMap() {
+		return specularMap;
+	}
+
+	// ------------------------------------------------------------------
+	// Reflection of the environment
+	// ------------------------------------------------------------------
+
+	/**
+	 * Makes this surface reflect its surroundings: an equirectangular environment map, read in the direction of the
+	 * reflection of the eye, tinted by the specular color (and map), weighted by the Fresnel term (see
+	 * Element.setReflectionMap()).
+	 *
+	 * @param map          the environment map, equirectangular (u around Z, v from the zenith to the nadir), or null
+	 * @param reflectivity F0, the part of the environment reflected face on, from 0 to 1
+	 * @param blur         the level of the mipmaps to read, 0 for the sharpest; above 0 the mipmaps of the map must be
+	 *                     built
+	 * @param fresnel      true to apply the Fresnel term (Schlick), false to reflect F0 at every angle
+	 * @return this material, to chain the call
+	 * @since Dec 2026
+	 */
+	public AbstractMaterial setReflection(Texture map, float reflectivity, float blur, boolean fresnel) {
+		this.reflectionMap = map;
+		this.reflectivity = reflectivity;
+		this.reflectionBlurred = map != null && blur > 0;
+		// Texture.getInterpolatedColor() takes the size of a pixel, not a level: level = log2PixelSize + log2(sqrt(w h))
+		this.reflectionLog2PixelSize = map != null ? blur - 0.5f * (float) (Math.log((double) map.getWidth() * map.getHeight()) / Math.log(2)) : 0;
+		this.fresnel = fresnel;
+		return this;
+	}
+
+	public Texture getReflectionMap() {
+		return reflectionMap;
+	}
+
+	public float getReflectivity() {
+		return reflectivity;
+	}
+
+	@Override
+	public boolean hasReflection() {
+		return reflectionMap != null && reflectivity > 0;
+	}
+
+	/**
+	 * The reflection of the environment at this pixel (Blinn and Newell, 1976):
+	 * <ol>
+	 * <li>the direction of the reflection of the eye on the surface: R = 2 (N.V) N - V, V towards the eye;</li>
+	 * <li>the environment seen in that direction: R in the equirectangular map, its longitude around Z giving u and its
+	 *     latitude giving v (the zenith at the top of the map);</li>
+	 * <li>the Fresnel term (Schlick, 1994): F = F0 + (1 - F0)(1 - N.V)^5, the reflection rising from F0 face on to 1 at
+	 *     a grazing angle;</li>
+	 * <li>added to the pixel: environment . specular color . F.</li>
+	 * </ol>
+	 * A normal turned away from the eye (it happens with interpolated normals, at the silhouettes) is taken as grazing:
+	 * N.V is clamped to 0.
+	 */
+	@Override
+	public void accumulateReflection(Fragment fragment, Vector3 normal, Vector3 viewer, RGBAccumulator out) {
+		if (!hasReflection()) return;
+		Color tint = specularColorAt(fragment);
+		if (tint == null) return;
+		float dotNV = normal.getX() * viewer.getX() + normal.getY() * viewer.getY() + normal.getZ() * viewer.getZ();
+		if (dotNV < 0) dotNV = 0;
+		// R = 2 (N.V) N - V, component by component: no vector created for each pixel
+		float k = 2 * dotNV;
+		float rx = normal.getX() * k - viewer.getX(), ry = normal.getY() * k - viewer.getY(), rz = normal.getZ() * k - viewer.getZ();
+		Color environment = environment(reflectionMap, rx, ry, rz, reflectionBlurred, reflectionLog2PixelSize);
+		float f = reflectivity;
+		if (fresnel) {
+			float grazing = 1 - dotNV, grazing2 = grazing * grazing;
+			f = reflectivity + (1 - reflectivity) * grazing2 * grazing2 * grazing;
+		}
+		out.addProduct(environment, tint, f);
+	}
+
+	/**
+	 * Reads an equirectangular environment map in a direction (not necessarily of unit length): u = 0.5 +
+	 * atan2(y, x) / 2 pi around the Z axis, v = 0.5 - asin(z) / pi from the zenith (0) to the nadir (1), kept between the
+	 * centers of the first and the last rows.
+	 *
+	 * @param blurred         true to read the mipmaps at the given size of pixel
+	 * @param log2PixelSize   the size of pixel, as Texture.getInterpolatedColor(float, float, float) wants it
+	 * @since Dec 2026
+	 */
+	public static Color environment(Texture map, float x, float y, float z, boolean blurred, float log2PixelSize) {
+		float length = (float) Math.sqrt(x * x + y * y + z * z);
+		float u = 0.5f + (float) (Math.atan2(y, x) / (2 * Math.PI));
+		float sin = length > 0 ? Math.max(-1, Math.min(1, z / length)) : 0;
+		float v = 0.5f - (float) (Math.asin(sin) / Math.PI);
+		// Not beyond the centers of the first and last rows: the zenith and the nadir would be blended with each other
+		// by the bilinear filter in REPEAT mode (around, u must repeat; up and down, v must not)
+		float half = 0.5f / map.getHeight();
+		v = Math.max(half, Math.min(1 - half, v));
+		return blurred ? map.getInterpolatedColor(u, v, log2PixelSize) : map.getInterpolatedColor(u, v);
 	}
 
 	// ------------------------------------------------------------------
