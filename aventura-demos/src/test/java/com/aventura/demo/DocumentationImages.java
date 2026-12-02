@@ -45,6 +45,7 @@ import com.aventura.test.TestLightingPoint1Shadows;
 import com.aventura.test.TestLightingSpot1;
 import com.aventura.test.TestLightingSpot3Shadows;
 import com.aventura.test.TestLightingSun;
+import com.aventura.test.TestMetalsAndEdges;
 
 /**
  * ------------------------------------------------------------------------------
@@ -80,6 +81,7 @@ import com.aventura.test.TestLightingSun;
  *     urbanscape_street.jpg   UrbanScape, camera low in front of the buildings
  *     urbanscape_flight.jpg   UrbanScape, camera high on the side (shadows of the buildings)
  *     fractal_landscape.jpg   FractalLandscape, landscape from a fixed random seed, seen from afar
+ *     metals.jpg              TestMetalsAndEdges: plastic, varnished, polished and rough steel, gold, reflecting a studio
  *     spotlights.jpg          TestLightingSpot1
  *     spot_shadows.jpg        TestLightingSpot3Shadows, one image of its animation (shadows of a SpotLight)
  *     soft_shadows.png        TestLightingSpot3Shadows, hard (left) and PCF 3x3 (right) shadows with a small shadow map
@@ -178,6 +180,7 @@ public class DocumentationImages {
 	static final Vector4 TEMPLE_COLONNADE_EYE = new Vector4(-21f, -13.5f, 17.9f, 1), TEMPLE_COLONNADE_POI = new Vector4(-9f, -2f, 21.5f, 1);
 	static final Vector4 TEMPLE_DEBRIS_EYE = new Vector4(20f, -30f, 22f, 1), TEMPLE_DEBRIS_POI = new Vector4(4f, -6f, 18f, 1);
 	static final Vector4 TEMPLE_SUN_EYE = new Vector4(16f, 11f, 18f, 1), TEMPLE_SUN_POI = new Vector4(-4f, -2f, 26f, 1);
+	static final Vector4 METALS_EYE = new Vector4(-1.6f, -8.6f, 4.6f, 1), METALS_POI = new Vector4(0.1f, 0.9f, 0.3f, 1);
 	static final Vector4 TEMPLE_ISLAND_EYE = new Vector4(-125f, -100f, 60f, 1), TEMPLE_ISLAND_POI = new Vector4(0f, 0f, 6f, 1);
 
 	// ***** The scenes and the images *****
@@ -197,6 +200,7 @@ public class DocumentationImages {
 		scenes.put("spot_shadows.jpg", () -> spotShadows(SPOT_SHADOWS_IMAGE, 1000));
 		scenes.put("point_shadows.jpg", () -> pointShadows(POINT_SHADOWS_IMAGE, 1000));
 		scenes.put("sun_street.jpg", () -> sunStreet(SUN_STREET_YAW, 1250));
+		scenes.put("metals.jpg", () -> metals(1250));
 		scenes.put("haze_avenue.jpg", () -> hazeAvenue(1000));
 		scenes.put("haze_landscape.jpg", () -> hazeLandscape(FRACTAL_SEED));
 		scenes.put("fog_avenue.jpg", () -> fogAvenue(1000));
@@ -338,6 +342,16 @@ public class DocumentationImages {
 		rContext.setDisplayLandmark(false);
 		return new DemoScene(TestLightingSpot1.createWorld(), TestLightingSpot1.createLighting(), TestLightingSpot1.EYE, TestLightingSpot1.POI,
 				rContext, perspective);
+	}
+
+	/**
+	 * The scene of TestMetalsAndEdges: on a floor of varnished and matte tiles, a plastic ball, the same varnished, a
+	 * polished steel, a rough steel and a gold ball, a brushed box and a gold ring, reflecting a computed studio.
+	 */
+	static DemoScene metals(int pixelsPerUnit) {
+		PerspectiveContext perspective = new PerspectiveContext(0.8f, 0.45f, 1, 100, PerspectiveType.FRUSTUM, pixelsPerUnit);
+		return new DemoScene(TestMetalsAndEdges.createWorld(TestMetalsAndEdges.studio()), TestMetalsAndEdges.createLighting(), METALS_EYE,
+				METALS_POI, TestMetalsAndEdges.createRenderContext(), perspective);
 	}
 
 	/**

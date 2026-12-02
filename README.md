@@ -31,25 +31,24 @@ Aventura lets you build a 3D scene through a plain Java API (shapes, textures, l
 ## Gallery
 
 <p align="center">
-  <img src="docs/images/temple_ruins_island.jpg" alt="TempleRuins: the island from the helicopter" width="400">
-  <img src="docs/images/temple_ruins_colonnade.jpg" alt="TempleRuins: at the foot of the columns" width="400">
+  <img src="docs/images/starship_corridor.jpg" alt="StarshipInterior: a corridor of the ship, its pipes and its lamps" width="400">
+  <img src="docs/images/starship_screens.jpg" alt="StarshipInterior: the glowing screens of the control room" width="400">
 </p>
 <p align="center">
-  <img src="docs/images/urbanscape_street.jpg" alt="UrbanScape: street level" width="400">
-  <img src="docs/images/urbanscape_flight.jpg" alt="UrbanScape: overview with shadows" width="400">
+  <img src="docs/images/gearbox_bearing.jpg" alt="GearboxShowcase: a roller bearing and the turned steel of its shaft" width="400">
+  <img src="docs/images/gearbox_cad.jpg" alt="GearboxShowcase: shading with the edges of a CAD software" width="400">
 </p>
 <p align="center">
+  <img src="docs/images/metals.jpg" alt="TestMetalsAndEdges: a plastic ball, the same varnished, polished steel, rough steel and gold" width="400">
   <img src="docs/images/hello_aventura.png" alt="Hello Aventura: sphere, cone and shadows" width="400">
-  <img src="docs/images/aventura_demo.jpg" alt="AventuraDemo: textured shapes" width="400">
 </p>
 <p align="center">
-  <img src="docs/images/fractal_landscape.jpg" alt="FractalLandscape: procedural terrain" width="800">
-</p>
-<p align="center">
-  <img src="docs/images/aventura_moon_and_earth.jpg" alt="Earth and Moon rendered by Aventura" width="800">
+  <img src="docs/images/urbanscape_flight.jpg" alt="UrbanScape: overview with shadows" width="264">
+  <img src="docs/images/aventura_demo.jpg" alt="AventuraDemo: textured shapes" width="264">
+  <img src="docs/images/aventura_moon_and_earth.jpg" alt="Earth and Moon rendered by Aventura" width="264">
 </p>
 
-*Left to right, top to bottom: two more views of the `TempleRuins` demo (the island seen from its helicopter tour, the corner of the temple from the ground; see [The Making of a Demo](docs/TEMPLE_RUINS.md)), two frames of the `UrbanScape` helicopter flight (street level, then an overview showing the shadows of the buildings), the "Hello, Aventura" example below (shadows and specular highlight), the `AventuraDemo` textured shapes, the `FractalLandscape` procedural terrain, and the `EarthAndMoon` textured spheres.*
+*Left to right, top to bottom: the `StarshipInterior` demo, lit by its own lamps (a corridor, the screens of the control room, which glow by themselves; see [The Making of a Demo](docs/STARSHIP_INTERIOR.md)); the `GearboxShowcase` demo (a roller bearing, its rollers and its engraved rings, and the whole gearbox shaded with the edges of a CAD software; see [The Making of a Demo](docs/GEARBOX.md)); the materials of `TestMetalsAndEdges` (a plastic, the same plastic varnished, polished steel, rough steel and gold, reflecting a computed studio, see [Metals](#metals-specular-maps-and-reflections)) and the "Hello, Aventura" example below (shadows and specular highlight); then, smaller, the first scenes of the engine: the `UrbanScape` helicopter flight, the `AventuraDemo` textured shapes and the `EarthAndMoon` textured spheres.*
 
 The images of the documentation are rendered off-screen from the scenes of these programs by `com.aventura.demo.DocumentationImages` (in the test sources of `aventura-demos`). Run it from the project root to regenerate them, for instance after a change of the engine:
 
@@ -332,7 +331,9 @@ cast.setReflectionMap(studio, 0.4f, 3);             // a rough metal: the map re
 casing.setSpecularMap(wearMask);                    // white where the paint is chipped: shiny; black: matte
 ```
 
-The specular map is read like the emission map, at the texture coordinates of the surface; it also scales the reflection. `RenderContext.setReflections(false)` and `setFresnel(false)` switch the reflections, or their Fresnel term, off for comparison. `TestMetalsAndEdges` turns around a plastic, a polished steel, a rough steel and a gold ball on a floor of varnished and matte tiles, then switches the effects off one after the other.
+The specular map is read like the emission map, at the texture coordinates of the surface; it also scales the reflection. `RenderContext.setReflections(false)` and `setFresnel(false)` switch the reflections, or their Fresnel term, off for comparison. The Fresnel term matters most for the surfaces that reflect little face on: a varnish, a lacquer or a glass reflects about 4 % of the light face on (`setReflectionMap(studio, 0.04f)`), and becomes a mirror at its silhouettes.
+
+`TestMetalsAndEdges` (the third row of the [gallery](#gallery)) turns around a plastic ball, the same plastic varnished, a polished steel, a rough steel and a gold ball on a floor of varnished and matte tiles, then switches the effects off one after the other; Enter shows the environment map they reflect, unrolled.
 
 ### A studio: background gradient, lights without shadows, sharp edges
 
@@ -546,9 +547,9 @@ All demos live in `com.aventura.demo` (`TempleRuins`, `StarshipInterior` and `Ge
 
 | Demo | What it shows | Interaction |
 | --- | --- | --- |
-| `EarthAndMoon` | Two textured spheres, a directional light and specular highlights (the last picture of the gallery) | None: renders a still frame |
+| `EarthAndMoon` | Two textured spheres, a directional light and specular highlights (the last picture of the gallery), the first scene of the engine | None: renders a still frame |
 | `AventuraDemo` | Textured cone, cylinder, sphere, cube, box, trellis and pyramid, spinning in 3D, with the coordinate axes displayed | None: animated |
-| `FractalLandscape` | A procedural fractal terrain built on a `Trellis`, with a sea and a low sun | Orbit camera: drag the mouse to orbit, mouse wheel (or touchpad scroll / pinch, or `Up` / `Down` keys) to zoom; fly camera: drag the mouse to look around, mouse wheel (or touchpad scroll / pinch, or `Up` / `Down` keys) to fly forward / backward along the line of sight; `Ctrl` + `U` / `D` (or `Page Up` / `Page Down`) to raise / lower the sea; the image follows the window size; `Landscape` menu: generate, generate fog, reset camera, orbit / fly camera; `Rendering` menu: lines, monochrome, unlit, flat, shading; `Effects` menu: texture, specular highlights, shadows (hard / soft), sun (halo, lens flare, light shafts), haze, fog (none by default) |
+| `FractalLandscape` | A procedural fractal terrain built on a `Trellis`, with a sea and a low sun (seen in the haze and in the fog in [Atmosphere](#haze-and-fog-in-detail)) | Orbit camera: drag the mouse to orbit, mouse wheel (or touchpad scroll / pinch, or `Up` / `Down` keys) to zoom; fly camera: drag the mouse to look around, mouse wheel (or touchpad scroll / pinch, or `Up` / `Down` keys) to fly forward / backward along the line of sight; `Ctrl` + `U` / `D` (or `Page Up` / `Page Down`) to raise / lower the sea; the image follows the window size; `Landscape` menu: generate, generate fog, reset camera, orbit / fly camera; `Rendering` menu: lines, monochrome, unlit, flat, shading; `Effects` menu: texture, specular highlights, shadows (hard / soft), sun (halo, lens flare, light shafts), haze, fog (none by default) |
 | `MovingCamera` | The same scene as `AventuraDemo`, with a keyboard-driven camera (smooth rotation using quaternion `slerp`) | Numeric keys: `8`/`2` look up/down, `4`/`6` look left/right, `5` move forward, `0` move back |
 | `UrbanScape` | Three apartment buildings along a street, each one a three-level tree of `Element`s (building > floors > windows), lit by a mid-height sun with shadows, no texture | None: the camera flies three laps around the scene like a helicopter (off-center, tilted orbit, always looking at the middle building) |
 | `TempleRuins` | The ruins of a Greek temple on an island, with olive trees, boulders and the sea up to the horizon. A scene of about 57,000 triangles that uses most of the API: a three-level tree of `Element`s built from a plan, two new shapes (`TaperedDrum`, `Boulder`), textures from files and computed ones, repeated like tiles over the ground and the sea, Scaling / Rotation / Translation, a warm sun with soft shadows limited to the island (`setShadowingElement()`), a bluish ambient light, haze and sea mist | Orbit camera (`O`), fly camera (`F`) and helicopter tour (`H`, a Catmull-Rom spline flown at constant speed, banking in the turns; `Space` pauses it, dragging the mouse takes the controls); mouse and wheel as in `FractalLandscape`; `Sun` menu (`Page Up` / `Page Down`, `Left` / `Right`): move the sun; `Rendering` and `Effects` menus as in `FractalLandscape`; `Camera` / `Statistics` (`I`): the size of the scene and the work of the engine for the last image, also printed in the console when the window is closed |
@@ -582,7 +583,7 @@ All demos live in `com.aventura.demo` (`TempleRuins`, `StarshipInterior` and `Ge
 
 *The `GearboxShowcase` demo: the reducer seen from the helicopter, and the pinion of the first stage driving its wheel. [Gearbox — The Making of a Demo](docs/GEARBOX.md) tells how it was built: the involute and the helix, how the teeth fit, the shapes and their normals, the materials and the studio reflected in the metal, the exploded view, its limitations and its performance.*
 
-The `aventura-demos/src/test/java/com/aventura/test` folder holds about eighty additional visual test programs (textured shapes, meshes, lighting, shadow maps, rasterizer experiments...). Each has a `main()` and can be launched with `-Dexec.mainClass=com.aventura.test.<Name>` as shown above. The lighting ones are meant to be checked by eye: `TestLighting1` and `TestLighting2` (point lights), `TestLightingSpot1` (soft and sharp spot cones), `TestLightingSpot2` (a moving spot with a changing cone), `TestLightingSpot2Shadows` and `TestLightingSpot3Shadows` (a moving spot light with its shadows), `TestLightingPoint1Shadows` (a point light orbiting in a room, with its cube-map shadows) `TestLightingSoftShadows` (hard then soft shadows of a moving spot light with a coarse map) and `TestLightingMixedShadows` (every kind of light with shadows enabled, to spot regressions in the shadows), `TestLightingGlow` (a lamp with a visible halo, hidden behind the objects) and `TestLightingSun` (a street where the camera turns to bring the sun behind the buildings), `TestAtmosphere` (an avenue whose buildings fade into the sky with the distance) and `TestFog` (the same avenue with banks of fog that the camera crosses). `TestRenderingModes` shows the same scene in every rendering mode, one image per press on Return in the console (the mode is printed there).
+The `aventura-demos/src/test/java/com/aventura/test` folder holds about eighty additional visual test programs (textured shapes, meshes, lighting, shadow maps, rasterizer experiments...). Each has a `main()` and can be launched with `-Dexec.mainClass=com.aventura.test.<Name>` as shown above. The lighting ones are meant to be checked by eye: `TestLighting1` and `TestLighting2` (point lights), `TestLightingSpot1` (soft and sharp spot cones), `TestLightingSpot2` (a moving spot with a changing cone), `TestLightingSpot2Shadows` and `TestLightingSpot3Shadows` (a moving spot light with its shadows), `TestLightingPoint1Shadows` (a point light orbiting in a room, with its cube-map shadows) `TestLightingSoftShadows` (hard then soft shadows of a moving spot light with a coarse map) and `TestLightingMixedShadows` (every kind of light with shadows enabled, to spot regressions in the shadows), `TestLightingGlow` (a lamp with a visible halo, hidden behind the objects) and `TestLightingSun` (a street where the camera turns to bring the sun behind the buildings), `TestAtmosphere` (an avenue whose buildings fade into the sky with the distance) and `TestFog` (the same avenue with banks of fog that the camera crosses), `TestMetalsAndEdges` (reflections, Fresnel term, specular map, background gradient and sharp edges, state after state, and the environment map with Enter). `TestRenderingModes` shows the same scene in every rendering mode, one image per press on Return in the console (the mode is printed there).
 
 ## Tests
 
@@ -590,7 +591,7 @@ The `aventura-demos/src/test/java/com/aventura/test` folder holds about eighty a
 mvn test
 ```
 
-The unit tests (JUnit 4, about 640 of them, in both modules) cover the math library (vectors, matrices, quaternions, translations, rotations, scalings, geometry tools, bounding boxes), the Z-buffer, elements, the lighting model (point and spot light attenuation and cone, the shadow maps of the spot and point lights, including the choice of the cube face, the soft shadow filter, the visible lights, the atmosphere with its haze and its fogs), the textures and their mipmaps, the statistics of a scene, the perspective bounds, a smoke render of every light type with and without shadows, off-screen renders of the rendering types checked pixel by pixel, the render context, the pure logic of the interactive demos, the examples of the [Geometry Cookbook](docs/GEOMETRY_COOKBOOK.md) and of the [Atmosphere Cookbook](docs/ATMOSPHERE_COOKBOOK.md), and the generation of the images of the documentation. They run without a display. A few placeholder tests that were never written are marked `@Ignore` so they show up as skipped rather than failing.
+The unit tests (JUnit 4, about 740 of them, in both modules) cover the math library (vectors, matrices, quaternions, translations, rotations, scalings, geometry tools, bounding boxes), the Z-buffer, elements, the lighting model (point and spot light attenuation and cone, the shadow maps of the spot and point lights, including the choice of the cube face, the soft shadow filter, the visible lights, the atmosphere with its haze and its fogs), the textures and their mipmaps, the statistics of a scene, the perspective bounds, a smoke render of every light type with and without shadows, off-screen renders of the rendering types checked pixel by pixel, the render context, the pure logic of the interactive demos, the examples of the [Geometry Cookbook](docs/GEOMETRY_COOKBOOK.md) and of the [Atmosphere Cookbook](docs/ATMOSPHERE_COOKBOOK.md), and the generation of the images of the documentation. They run without a display. A few placeholder tests that were never written are marked `@Ignore` so they show up as skipped rather than failing.
 
 ## Use cases
 
