@@ -207,8 +207,8 @@ The camera moves, the lights do not: as the helicopter turns, the highlights sli
 |---|---|---|
 | Blue paint, worn | The casing | `GearboxTextures.createPaint()`: a blue close to RAL 5010, faded patches and the grain of a sprayed coat; chips gathered in worn areas, showing the red primer at their edge, the cast iron inside, rust at their bottom; scratches; oil stains and runs. Its **specular map**, computed in the same pass: matte on the paint, shiny on the bare metal of the chips and the scratches, and on the oil (exponent 12) |
 | Machined cast iron | The joint plane, the faces and the bores of the bosses | `createMachined()`: light gray, the parallel marks of the milling tool, pores, oil. The joint plane is an Element of its own (`Slab.splitTop()`): shinier than the paint under it (exponent 30), reflecting the studio blurred |
-| Turned steel | The shafts, the end plates | `createTurnedSteel()`: the circular marks of the lathe (lines of constant v on a `Tube`); reflects the studio a little blurred (reflectivity 0.45, 1.5 levels of mipmaps) |
-| Polished steel | The gears | No texture: a dark steel color, slightly blue, the highest shininess (exponent 70), and the studio reflected sharp (reflectivity 0.55) |
+| Turned steel | The shafts, the end plates | `createTurnedSteel()`: the circular marks of the lathe (lines of constant v on a `Tube`); reflects the studio a little blurred (reflectivity 0.35, 1.5 levels of mipmaps) |
+| Polished steel | The gears | No texture: a steel color, slightly blue, the highest shininess (exponent 70), and the studio reflected nearly sharp (reflectivity 0.35, 1 level of mipmaps) |
 | Brass, steel | The bearings | `createCage()`: one window of the cage, laid around the axis; `createRingMarking()`: the designation engraved on the rings (§6). The rings and the ends of the rollers reflect the studio |
 | Aluminium | The name plate | `createNamePlate()`: brushed, the text engraved by Java2D; reflects the studio blurred |
 | Concrete | The floor | `createFloor()`: low in contrast, so that it does not take the eye |
@@ -224,14 +224,21 @@ computed by `GearboxTextures.createStudio()` (512 x 256 pixels, equirectangular)
 metal would reflect a room that is not there:
 
 - above the horizon, the backdrop, the colors of the background gradient;
-- below, the floor, dark under the gearbox, melting into the backdrop towards the horizon, as the haze does;
+- below, the floor, lit, lighter than the backdrop from just under the horizon, and dark straight down, where the
+  gearbox and its shadow are;
 - the **soft boxes** of the lights, where the lights come from: a large warm one for the key light, a tall cool strip
   for the rim light, a dim card on the other side. They make the long bright reflections that slide over the teeth and
   the shafts as they turn. The lights of the scene are DirectionalLights, which have no shape: the soft boxes exist only
   in the metal.
 
-Three choices follow. The **colors of the metals are darker** than they were (the gears from 150 to about 60 of gray):
-the reflection adds its light to theirs. The **blur follows the finish**: sharp on the polished gears and rollers, a
+Four choices follow. The **colors of the metals are a little darker** than they were (the gears from 150 to 115 of
+gray): the reflection adds its light to theirs. **The reflection must not match the backdrop**: a mirror that reflects
+the color of what is behind it vanishes into it. In a first version, the reflected floor faded into the color of the
+backdrop at the horizon, the backdrop was lighter, and the metals reflected 55 %: seen from behind, along the shafts,
+the camera low, the webs of the wheels reflected the horizon and had the color of the backdrop behind them, as if
+transparent. Now the backdrop is darker (it also keeps the shadows on the floor dark, the haze taking its color), the
+reflected floor is lighter, and the gears reflect 35 % and keep more of their own shading: they stand out from every
+side. The **blur follows the finish**: sharp on the polished gears and rollers, a
 little blurred on the turned shafts and the ground rings, blurred on the machined faces and the brushed plate (levels of
 the mipmaps of the map). And the **Fresnel term** raises the reflection to 1 at grazing angles: the flanks of the teeth
 seen edge on light up. The paint does not reflect: a faint gloss, visible only at grazing angles, cost a fifth of the

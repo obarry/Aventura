@@ -152,10 +152,12 @@ public class GearboxShowcase {
 
 	/**
 	 * The studio: a backdrop in a dark blue gray gradient, lighter at the horizon, behind the gearbox, and the floor
-	 * fading into it in the distance. BACKGROUND, between the two, is the color of the World where the gradient is not
-	 * drawn (the backdrop switched off in the Effects menu).
+	 * fading into it in the distance. Dark, so that the metals stand out against it, and the shadows on the floor stay
+	 * dark: the haze takes the color of the backdrop under the horizon (BACKGROUND_NADIR side). BACKGROUND is the color
+	 * of the World where the gradient is not drawn (the backdrop switched off in the Effects menu).
 	 */
-	static final Color BACKGROUND_ZENITH = new Color(22, 24, 30), BACKGROUND_HORIZON = new Color(78, 84, 96);
+	static final Color BACKGROUND_ZENITH = new Color(18, 20, 26), BACKGROUND_HORIZON = new Color(56, 60, 70);
+	static final Color BACKGROUND_NADIR = new Color(38, 40, 46);
 	static final Color BACKGROUND = new Color(46, 50, 58);
 	static final Color FLOOR_COLOR = new Color(150, 150, 152);
 	static final float FLOOR_HALF_SIZE = 30f;
@@ -395,7 +397,7 @@ public class GearboxShowcase {
 	World createWorld() {
 		World world = new World("gearbox");
 		world.setBackgroundColor(BACKGROUND);
-		world.setBackgroundGradient(new BackgroundGradient(BACKGROUND_ZENITH, BACKGROUND_HORIZON, BACKGROUND_HORIZON));
+		world.setBackgroundGradient(new BackgroundGradient(BACKGROUND_ZENITH, BACKGROUND_HORIZON, BACKGROUND_NADIR));
 		atmosphere = new Atmosphere(new Haze(HAZE_VISIBILITY).setModel(Haze.Model.EXPONENTIAL));
 		world.setAtmosphere(atmosphere);
 
@@ -877,7 +879,7 @@ public class GearboxShowcase {
 
 	/** Shows the backdrop in a gradient, or the flat BACKGROUND color behind the gearbox. */
 	public void setBackdrop(boolean on) {
-		world.setBackgroundGradient(on ? new BackgroundGradient(BACKGROUND_ZENITH, BACKGROUND_HORIZON, BACKGROUND_HORIZON) : null);
+		world.setBackgroundGradient(on ? new BackgroundGradient(BACKGROUND_ZENITH, BACKGROUND_HORIZON, BACKGROUND_NADIR) : null);
 	}
 
 	// ****************************************************************************************************************

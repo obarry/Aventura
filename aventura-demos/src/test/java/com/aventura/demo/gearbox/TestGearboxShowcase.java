@@ -227,6 +227,8 @@ public class TestGearboxShowcase {
 		Color horizon = studio.getColor(w / 4, h / 2 - 1);
 		assertEquals(GearboxShowcase.BACKGROUND_HORIZON.getRed(), horizon.getRed(), 4);
 		assertEquals(GearboxShowcase.BACKGROUND_ZENITH.getRed(), studio.getColor(0, 0).getRed(), 4);
+		// Just under the horizon, the lit floor, lighter than the backdrop: a polished face must not take its color
+		assertTrue(studio.getColor(w / 4, h / 2 + 10).getRed() > GearboxShowcase.BACKGROUND_HORIZON.getRed() + 30);
 		assertTrue(studio.getColor(w / 4, h - 1).getRed() < 60);
 	}
 

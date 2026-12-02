@@ -209,7 +209,10 @@ public class GearboxTextures {
 	 * <ul>
 	 * <li>above the horizon, the backdrop: the background gradient of the World (GearboxShowcase.BACKGROUND_ZENITH and
 	 *     BACKGROUND_HORIZON);</li>
-	 * <li>below, the floor, lit near the gearbox, fading into the backdrop towards the horizon as the haze does;</li>
+	 * <li>below, the floor, lit: lighter than the backdrop from just under the horizon, so that a polished face that
+ *     reflects it stands out against the backdrop behind it (a mirror that reflected the color of the backdrop would
+ *     vanish into it: seen from behind, along the shafts, the gears did); straight down, the gearbox and its shadow,
+ *     dark;</li>
 	 * <li>the <b>soft boxes</b> of the lights, where the lights come from: a large warm one for the key light, a tall
 	 *     cool strip for the rim light, and a dim card on the other side, for a gentle fill. They are what makes polished
 	 *     steel look like steel: long bright reflections, sharp at their edges, sliding over the teeth as they turn.</li>
@@ -219,7 +222,7 @@ public class GearboxTextures {
 	public static Texture createStudio(int width, int height) {
 		Texture texture = new Texture(width, height);
 		Color zenith = GearboxShowcase.BACKGROUND_ZENITH, horizon = GearboxShowcase.BACKGROUND_HORIZON;
-		Color floorNear = new Color(40, 41, 44), floorFar = horizon;
+		Color floorLit = new Color(112, 110, 106), underneath = new Color(36, 40, 50);
 		// The soft boxes: azimuth and elevation of their center, half width and half height (degrees), color
 		Object[][] boxes = {
 				{ GearboxShowcase.KEY_AZIMUTH, GearboxShowcase.KEY_ELEVATION, 28f, 16f, new Color(255, 246, 230) },
@@ -233,8 +236,10 @@ public class GearboxTextures {
 				if (elevation >= 0) {
 					color = mix(horizon, zenith, (float) Math.sin(Math.toRadians(elevation)));
 				} else {
-					// The floor: the farther (the closer to the horizon), the more it melts into the backdrop
-					color = mix(floorFar, floorNear, Noise.smoothstep(0, 0.6f, (float) Math.sin(Math.toRadians(-elevation))));
+					// The floor, lit, lighter than the backdrop from just under the horizon; steeper down, the gearbox and
+					// its shadow, dark
+					float down = (float) Math.sin(Math.toRadians(-elevation));
+					color = mix(mix(horizon, floorLit, Noise.smoothstep(0, 0.05f, down)), underneath, Noise.smoothstep(0.45f, 0.8f, down));
 				}
 				for (Object[] box : boxes) {
 					float dx = Math.abs(angleBetween(azimuth, (Float) box[0])) / (Float) box[2];

@@ -57,21 +57,22 @@ public class Shaft extends Element {
 	/**
 	 * The turned steel of the shafts. A metal has little color of its own: most of what it shows is what it reflects
 	 * (Element.setReflectionMap()), the studio, a little blurred by the marks of the lathe (SHAFT_BLUR levels of mipmaps).
-	 * Its own color is therefore darker than a gray plastic's would be, and its specular color white: a metal reflects
-	 * the light as it comes.
+	 * Its own color is therefore a little darker than a gray plastic's would be, and its specular color white: a metal
+	 * reflects the light as it comes. A reflectivity of 0.35, not more, keeps the shading of the parts readable (see
+	 * GEARBOX.md §5, The studio in the metal).
 	 */
-	public static final Color STEEL = new Color(96, 100, 106);
+	public static final Color STEEL = new Color(120, 124, 130);
 	public static final Color STEEL_SPECULAR = new Color(255, 255, 255);
 	public static final float STEEL_SHININESS = 45;
-	public static final float SHAFT_REFLECTIVITY = 0.45f, SHAFT_BLUR = 1.5f;
+	public static final float SHAFT_REFLECTIVITY = 0.35f, SHAFT_BLUR = 1.5f;
 	/**
-	 * The gears: polished steel, slightly bluer and shinier than the shaft (ground teeth), reflecting the studio sharp. The
-	 * reflectivity is F0, the part reflected face on: the Fresnel term raises it to 1 at grazing angles, on the flanks
-	 * seen edge on.
+	 * The gears: polished steel, slightly bluer and shinier than the shaft (ground teeth), reflecting the studio nearly
+	 * sharp. The reflectivity is F0, the part reflected face on: the Fresnel term raises it to 1 at grazing angles, on
+	 * the flanks seen edge on.
 	 */
-	public static final Color GEAR_STEEL = new Color(60, 64, 72);
+	public static final Color GEAR_STEEL = new Color(112, 118, 128);
 	public static final float GEAR_SHININESS = 70;
-	public static final float GEAR_REFLECTIVITY = 0.55f, GEAR_BLUR = 0.5f;
+	public static final float GEAR_REFLECTIVITY = 0.35f, GEAR_BLUR = 1f;
 	static final Color DARK = new Color(30, 30, 32);
 
 	static final int SEGMENTS = 40;
