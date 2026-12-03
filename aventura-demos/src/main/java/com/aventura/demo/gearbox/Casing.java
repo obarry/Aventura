@@ -30,6 +30,7 @@ import java.awt.Color;
 import com.aventura.math.transform.Rotation;
 import com.aventura.math.transform.Translation;
 import com.aventura.math.vector.Vector3;
+import com.aventura.model.material.Reflectivity;
 import com.aventura.model.world.Element;
 
 /**
@@ -68,7 +69,7 @@ public class Casing extends Element {
 	public static final float PAINT_SHININESS = 12;
 	public static final Color MACHINED_SPECULAR = new Color(190, 190, 190);
 	public static final float MACHINED_SHININESS = 30;
-	public static final float MACHINED_REFLECTIVITY = 0.15f, MACHINED_BLUR = 3.5f;
+	public static final float MACHINED_REFLECTIVITY = Reflectivity.IRON * 0.25f, MACHINED_BLUR = 3.5f; // 0.15: machined cast iron
 
 	// The sizes of the casing, in meters (see Gearbox for the axes)
 	public static final float INNER_HALF_LENGTH = 0.78f, INNER_HALF_WIDTH = 0.23f;

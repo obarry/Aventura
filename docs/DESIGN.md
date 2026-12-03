@@ -595,13 +595,15 @@ lights (Blinn and Newell, 1976):
    map (`AbstractMaterial.environment()`). `v` is kept between the centres of the first and the last rows: in
    `REPEAT` mode, the bilinear filter would otherwise blend the zenith with the nadir.
 3. **The Fresnel term** (Schlick, 1994): `F = F0 + (1 − F0)(1 − N·V)⁵`. Every surface reflects more at grazing
-   angles: `F0`, the reflectivity given, is the reflection seen face on (polished steel about 0.5 to 0.6, a varnish
-   0.04); it rises to 1 at the silhouettes. Switched off (`RenderContext.setFresnel(false)`), `F = F0`.
+   angles: `F0`, the reflectivity given, is the reflection seen face on (steel 0.56, a varnish 0.04: see
+   `Reflectivity` below); it rises to 1 at the silhouettes. Switched off (`RenderContext.setFresnel(false)`), `F = F0`.
 4. **Tinted by the specular colour**, and its map: a gold reflects in yellow, a chip of bare metal where the paint
    does not.
 5. **Blurred for a rough metal**: `blur` is a level of the mipmaps of the map, read with
    `Texture.getInterpolatedColor(u, v, log2PixelSize)` (the size of pixel that gives that level, §5): 0 for a
-   mirror, 2 to 3 for a machined metal. The mipmaps are built by the geometry stage, once.
+   mirror, 1 for a ground steel, 2 to 3 for a machined or brushed metal, up to log2 of the larger side of the map
+   (its average colour); a fractional level blends the two levels around it (1.3: 70 % of level 1, 30 % of level 2).
+   The mipmaps are built by the geometry stage, once.
 
 The environment is supposed to be far away: the same for every point, not shadowed, and the Elements do not reflect
 each other (no ray tracing). It costs one texture read per pixel, an `atan2` and an `asin`, only on the reflective
@@ -609,7 +611,27 @@ surfaces; `RenderContext.setReflections(false)` switches all of them off. Drawn 
 mirror) and `INTERPOLATE` (per pixel). Tested by `TestMetalMaterials` (unit tests) and shown by the visual test program `TestMetalsAndEdges`.
 
 What a metal needs then is in its material: a dark diffuse colour (it diffuses little), a light specular colour
-(its tint), a reflectivity. The next steps (backlog): bump and normal maps, anisotropic highlights for the turned
+(its tint), a reflectivity.
+
+**Named values** (`com.aventura.model.material.Reflectivity`): the `F0` of the common materials, as `float`
+constants, and the tints of the metals, as `Color` constants, so that a scene reads as what it is made of, and can
+still be tuned with any number:
+
+```java
+ring.setSpecularColor(Reflectivity.GOLD_TINT);
+ring.setReflectionMap(studio, Reflectivity.GOLD);
+gear.setReflectionMap(studio, Reflectivity.STEEL * 0.6f);   // tuned down from the physical value
+```
+
+Two families. The dielectrics (`WATER` 0.02, `DIELECTRIC` 0.04 and its aliases `PLASTIC`, `VARNISH`, `GLASS`,
+`DIAMOND` 0.17) reflect little face on and without tint, and show their reflection at grazing angles, through the
+Fresnel term. The metals (`IRON`, `CHROME`, `STEEL`, `NICKEL`, `BRASS`, `COPPER`, `GOLD`, `ALUMINIUM`, `SILVER`,
+from 0.55 to 1) reflect much face on; their `F0` is that of their brightest channel and their tint (`GOLD_TINT`...)
+gives the others, as the specular colour. These are physical values, and starting points: the engine adds the
+reflection on top of the lighting instead of sharing the light between the two, so that a metal whose diffuse colour
+is not dark enough looks too bright with them; the gears of `GearboxShowcase` reflect 60 % of `STEEL`.
+
+The next steps (backlog): bump and normal maps, anisotropic highlights for the turned
 and brushed metals, and a physically based model (Cook-Torrance), which needs colours beyond white (HDR).
 
 ### Light types

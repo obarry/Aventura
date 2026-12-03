@@ -324,14 +324,18 @@ Texture studio = new Texture(MyApp.class.getResource("/texture/studio_panorama.p
 studio.setWrapMode(Texture.WrapMode.REPEAT);        // around, the two edges of the panorama meet
 
 gear.setColor(new Color(70, 74, 80));               // a metal diffuses little: a dark color
-gear.setSpecularColor(new Color(235, 240, 245));    // and tints what it reflects
-gear.setReflectionMap(studio, 0.55f);               // 55 % reflected face on, up to 100 % at the silhouettes
-cast.setReflectionMap(studio, 0.4f, 3);             // a rough metal: the map read blurred (level 3 of its mipmaps)
+gear.setSpecularColor(Reflectivity.STEEL_TINT);     // and tints what it reflects
+gear.setReflectionMap(studio, Reflectivity.STEEL);  // 56 % reflected face on, up to 100 % at the silhouettes
+ring.setSpecularColor(Reflectivity.GOLD_TINT);      // a gold reflects in yellow
+ring.setReflectionMap(studio, Reflectivity.GOLD);
+cast.setReflectionMap(studio, 0.4f, 3);             // any value; a rough metal: the map read blurred (mipmap level 3)
 
 casing.setSpecularMap(wearMask);                    // white where the paint is chipped: shiny; black: matte
 ```
 
-The specular map is read like the emission map, at the texture coordinates of the surface; it also scales the reflection. `RenderContext.setReflections(false)` and `setFresnel(false)` switch the reflections, or their Fresnel term, off for comparison. The Fresnel term matters most for the surfaces that reflect little face on: a varnish, a lacquer or a glass reflects about 4 % of the light face on (`setReflectionMap(studio, 0.04f)`), and becomes a mirror at its silhouettes.
+`Reflectivity` names the reflectivity of the common materials (`WATER`, `PLASTIC`, `VARNISH`, `GLASS`, `DIAMOND`, `IRON`, `STEEL`, `CHROME`, `COPPER`, `GOLD`, `ALUMINIUM`, `SILVER`...) and the tints of the metals (`GOLD_TINT`, `COPPER_TINT`...): physical values, to start from and tune (`Reflectivity.STEEL * 0.6f`). The blur is a level of the mipmaps of the map, from 0 (a mirror) up to log2 of its larger side; a fractional level blends two levels.
+
+The specular map is read like the emission map, at the texture coordinates of the surface; it also scales the reflection. `RenderContext.setReflections(false)` and `setFresnel(false)` switch the reflections, or their Fresnel term, off for comparison. The Fresnel term matters most for the surfaces that reflect little face on: a varnish, a lacquer or a glass reflects about 4 % of the light face on (`setReflectionMap(studio, Reflectivity.VARNISH)`), and becomes a mirror at its silhouettes.
 
 `TestMetalsAndEdges` (the third row of the [gallery](#gallery)) turns around a plastic ball, the same plastic varnished, a polished steel, a rough steel and a gold ball on a floor of varnished and matte tiles, then switches the effects off one after the other; Enter shows the environment map they reflect, unrolled.
 

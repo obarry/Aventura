@@ -31,6 +31,7 @@ import java.util.Locale;
 import com.aventura.math.transform.Rotation;
 import com.aventura.math.transform.Translation;
 import com.aventura.math.vector.Vector3;
+import com.aventura.model.material.Reflectivity;
 import com.aventura.model.world.Element;
 import com.aventura.model.world.Vertex;
 
@@ -77,10 +78,10 @@ public class Bearing extends Element {
 	public static final Color RING_COLOR = new Color(132, 136, 142);
 	public static final Color RING_SPECULAR = new Color(235, 235, 235);
 	public static final float RING_SHININESS = 60;
-	public static final float RING_REFLECTIVITY = 0.5f, RING_BLUR = 1f;
+	public static final float RING_REFLECTIVITY = Reflectivity.STEEL * 0.9f, RING_BLUR = 1f;
 	public static final Color ROLLER_COLOR = new Color(124, 128, 136);
 	public static final float ROLLER_SHININESS = 80;
-	public static final float ROLLER_REFLECTIVITY = 0.55f, ROLLER_BLUR = 0.5f;
+	public static final float ROLLER_REFLECTIVITY = Reflectivity.STEEL, ROLLER_BLUR = 0.5f;
 
 	/** The radial thickness of each ring, as a fraction of the space between the bore and the outside. */
 	static final float RING_THICKNESS = 0.22f;

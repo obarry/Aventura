@@ -524,8 +524,8 @@ public class Element implements Transformable, Shape, Generable {
 	 * <li>The map is <b>equirectangular</b>: u goes around the vertical axis Z (u = 0.5 + atan2(y, x) / 2 pi), v from
 	 *     the zenith at the top (0) to the nadir at the bottom (1), like a panorama. Its wrap mode should be REPEAT
 	 *     (around, the two edges of the panorama meet).</li>
-	 * <li>The reflection is tinted by the specular color of the Element and its specular map: a gold reflects in yellow,
-	 *     and a chip of bare metal reflects where the paint does not.</li>
+	 * <li>The reflection is tinted by the specular color of the Element and its specular map: a gold reflects in yellow
+	 *     (Reflectivity.GOLD_TINT), and a chip of bare metal reflects where the paint does not.</li>
 	 * <li>F, the <b>Fresnel term</b> (Schlick's approximation): F = F0 + (1 - F0)(1 - N.V)^5. A surface reflects more at
 	 *     grazing angles than facing the eye: F0, the reflectivity given here, is the reflection seen face on; it rises
 	 *     to 1 at the silhouettes. It can be switched off (RenderContext.setFresnel()): F is then F0 everywhere.</li>
@@ -535,8 +535,9 @@ public class Element implements Transformable, Shape, Generable {
 	 * when the reflections are on (RenderContext.setReflections()). Inherited by the sub-elements.
 	 *
 	 * @param map          the environment map, equirectangular; null for no reflection (the default)
-	 * @param reflectivity F0: the part of the environment reflected face on, from 0 to 1 (polished steel: about 0.5 to
-	 *                     0.6, chrome 0.6 to 0.7, a varnish or a glass 0.04)
+	 * @param reflectivity F0: the part of the environment reflected face on, from 0 to 1: Reflectivity gives the values
+	 *                     of the common materials (Reflectivity.STEEL 0.56, Reflectivity.VARNISH 0.04...), and the
+	 *                     tints of the colored metals, for setSpecularColor()
 	 * @since Dec 2026
 	 */
 	public void setReflectionMap(Texture map, float reflectivity) {
@@ -545,11 +546,36 @@ public class Element implements Transformable, Shape, Generable {
 
 	/**
 	 * Same as setReflectionMap(Texture, float), for a rough metal that reflects blurred: the map is read at a coarser
-	 * level of its mipmaps (each level is half the size of the previous one). A polished steel reflects sharp (0), a
-	 * machined one blurred (2 to 3), a cast one hardly anything but light and dark (5 and more). The mipmaps of the
-	 * map are built when it is first read.
+	 * level of its mipmaps. The mipmaps of the map are built when it is first read.
+	 * <p>
+	 * <b>The blur is a level of mipmaps.</b> Level 0 is the map itself; each level is half as wide and half as high as
+	 * the previous one, each of its texels the average of 2 x 2 texels of the level below, down to a single texel, the
+	 * average color of the map. A level is therefore a blur whose width doubles at each step. For an environment map
+	 * 512 texels wide (360 degrees, 0.7 degree per texel):
+	 * <table>
+	 * <caption>The blur and what it looks like</caption>
+	 * <tr><th>blur</th><th>a texel covers</th><th>looks like</th></tr>
+	 * <tr><td>0</td><td>0.7 degree</td><td>chrome, polished steel: a sharp mirror</td></tr>
+	 * <tr><td>1</td><td>1.4 degree</td><td>ground or turned steel: slightly soft</td></tr>
+	 * <tr><td>2</td><td>2.8 degrees</td><td>machined: the shapes of the surroundings, blurred</td></tr>
+	 * <tr><td>3</td><td>5.6 degrees</td><td>brushed: the soft boxes, still recognizable</td></tr>
+	 * <tr><td>4 to 5</td><td>11 to 22 degrees</td><td>satin, cast: light above, dark below, little more</td></tr>
+	 * <tr><td>6 and more</td><td>45 degrees and more</td><td>hardly more than the average color of the map</td></tr>
+	 * </table>
+	 * <ul>
+	 * <li><b>Range</b>: from 0 to log2 of the larger side of the map (9 for 512 x 256), the last level. Below 0, the
+	 *     reflection is sharp (as 0); beyond the last level, the last level: a uniform tint, the average color.</li>
+	 * <li><b>Fractional values</b> blend the two levels around them, linearly (trilinear filtering): 1.3 reads 70 % of
+	 *     level 1 and 30 % of level 2. The blur can so be tuned smoothly, at the cost of reading both levels; an integer
+	 *     reads one level only.</li>
+	 * <li>The blur is the same over the whole Element: it is the finish of the surface, not the distance to it.</li>
+	 * </ul>
 	 *
-	 * @param blur the level of detail of the map, 0 for the sharpest (fractional values blend two levels)
+	 * @param map          the environment map, equirectangular; null for no reflection (see setReflectionMap(Texture,
+	 *                     float))
+	 * @param reflectivity F0: the part of the environment reflected face on, from 0 to 1 (see Reflectivity)
+	 * @param blur         the level of the mipmaps of the map to read: 0 for the sharpest, up to log2 of its larger side
+	 *                     (fractional values blend two levels)
 	 * @since Dec 2026
 	 */
 	public void setReflectionMap(Texture map, float reflectivity, float blur) {
