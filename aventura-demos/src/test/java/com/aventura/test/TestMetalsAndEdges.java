@@ -56,6 +56,7 @@ import com.aventura.model.light.AmbientLight;
 import com.aventura.model.light.DirectionalLight;
 import com.aventura.model.light.Lighting;
 import com.aventura.model.light.ShadowFilter;
+import com.aventura.model.material.Reflectivity;
 import com.aventura.model.perspective.PerspectiveType;
 import com.aventura.model.texture.Texture;
 import com.aventura.model.world.Element;
@@ -76,14 +77,15 @@ import com.aventura.view.SwingView;
  * The scene: on a floor of tiles, five balls in a row, from left to right, all of the same gray, lit the same:
  * <ol>
  * <li>a plastic: no reflection, a white highlight; the reference;</li>
- * <li>the same plastic, varnished: it reflects 4 % of the studio face on (reflectivity 0.04, the F0 of a varnish, a
- *     lacquer, a glass), hardly seen, but up to all of it at grazing angles, through the Fresnel term: its outline
+ * <li>the same plastic, varnished: it reflects 4 % of the studio face on (Reflectivity.VARNISH, the F0 of a varnish,
+ *     a lacquer, a glass), hardly seen, but up to all of it at grazing angles, through the Fresnel term: its outline
  *     becomes a mirror. Metals reflect much face on, and the Fresnel term changes them little: this ball shows it;</li>
- * <li>a polished steel: it reflects the studio, sharp (reflectivity 0.6);</li>
+ * <li>a polished steel: it reflects the studio, sharp (Reflectivity.STEEL, 56 %);</li>
  * <li>a rough steel: the same, blurred (level 3 of the mipmaps of the environment);</li>
- * <li>a gold: tinted reflections (its specular color is yellow);</li>
+ * <li>a gold: tinted reflections (Reflectivity.GOLD, and Reflectivity.GOLD_TINT as specular color);</li>
  * </ol>
- * and a box of brushed metal beside them, a gold ring. The floor has a specular map: one tile in two is varnished
+ * and a box of brushed aluminium beside them, a gold ring. The values of the materials are the named ones of
+ * Reflectivity. The floor has a specular map: one tile in two is varnished
  * (shiny), the others matte. The studio: a key light with shadows, a rim light from behind without shadows, a gradient
  * from a dark zenith to a light horizon. The camera turns around the scene; at each turn, the next state:
  * <ol>
@@ -257,9 +259,6 @@ public class TestMetalsAndEdges {
 		return texture;
 	}
 
-	/** The reflectivity of a varnish, a lacquer, a glass, face on (F0): about 4 % */
-	public static final float VARNISH = 0.04f;
-
 	static Sphere ball(float x, Color specular, Texture environment, float reflectivity, float blur) {
 		Sphere ball = new Sphere(0.6f, 32);
 		ball.setColor(STEEL);
@@ -288,24 +287,24 @@ public class TestMetalsAndEdges {
 		world.addElement(floor);
 
 		world.addElement(ball(-2.8f, Color.WHITE, null, 0, 0));
-		world.addElement(ball(-1.4f, Color.WHITE, studio, VARNISH, 0.5f));
-		world.addElement(ball(0, new Color(235, 238, 242), studio, 0.6f, 0));
-		world.addElement(ball(1.4f, new Color(235, 238, 242), studio, 0.6f, 3));
-		world.addElement(ball(2.8f, new Color(255, 205, 90), studio, 0.7f, 0));
+		world.addElement(ball(-1.4f, Reflectivity.DIELECTRIC_TINT, studio, Reflectivity.VARNISH, 0.5f));
+		world.addElement(ball(0, Reflectivity.STEEL_TINT, studio, Reflectivity.STEEL, 0));
+		world.addElement(ball(1.4f, Reflectivity.STEEL_TINT, studio, Reflectivity.STEEL, 3));
+		world.addElement(ball(2.8f, Reflectivity.GOLD_TINT, studio, Reflectivity.GOLD, 0));
 
 		Box box = new Box(1.2f, 1.2f, 0.8f);
 		box.setColor(STEEL);
-		box.setSpecularColor(new Color(220, 220, 225));
+		box.setSpecularColor(Reflectivity.ALUMINIUM_TINT);
 		box.setSpecularExp(20);
-		box.setReflectionMap(studio, 0.4f, 2);
+		box.setReflectionMap(studio, Reflectivity.ALUMINIUM * 0.5f, 2); // Brushed: half the reflection, blurred
 		box.setTransformation(new Translation(new Vector3(-0.6f, 2f, 0.4f)));
 		world.addElement(box);
 
 		Torus ring = new Torus(0.5f, 0.15f, 24, 12);
 		ring.setColor(new Color(100, 80, 40));
-		ring.setSpecularColor(new Color(255, 205, 90));
+		ring.setSpecularColor(Reflectivity.GOLD_TINT);
 		ring.setSpecularExp(60);
-		ring.setReflectionMap(studio, 0.7f);
+		ring.setReflectionMap(studio, Reflectivity.GOLD);
 		ring.setTransformation(new Translation(new Vector3(1.2f, 2f, 0.15f)));
 		world.addElement(ring);
 		world.build();

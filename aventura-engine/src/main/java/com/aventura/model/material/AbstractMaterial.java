@@ -199,8 +199,9 @@ public abstract class AbstractMaterial implements Material {
 	 *
 	 * @param map          the environment map, equirectangular (u around Z, v from the zenith to the nadir), or null
 	 * @param reflectivity F0, the part of the environment reflected face on, from 0 to 1
-	 * @param blur         the level of the mipmaps to read, 0 for the sharpest; above 0 the mipmaps of the map must be
-	 *                     built
+	 * @param blur         the level of the mipmaps to read, 0 for the sharpest, up to log2 of the larger side of the map
+	 *                     (fractional values blend two levels, see Element.setReflectionMap(Texture, float, float));
+	 *                     above 0 the mipmaps of the map must be built
 	 * @param fresnel      true to apply the Fresnel term (Schlick), false to reflect F0 at every angle
 	 * @return this material, to chain the call
 	 * @since Dec 2026
