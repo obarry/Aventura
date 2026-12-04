@@ -626,11 +626,18 @@ technical drawing is fast: no lighting, no texture, no shadow.
 Measured with `PerfBench` (modes `gearbox`, `gearboxstill`, `gearboxcad`: the World of the demo at 1280 x 720 along
 the lap of the helicopter, median of 30 images), before and after the edges were drawn by bands of the screen:
 
-| Mode | Olivier's laptop (20 threads), before | Workspace (2 cores), before | Workspace, after |
-|---|---|---|---|
-| `gearbox` (the gears turning) | 66 to 69 ms | 254 to 274 ms | unchanged (no edges) |
-| `gearboxstill` (the shadow map kept) | 50 to 60 ms | 229 to 259 ms | unchanged (no edges) |
-| `gearboxcad` (the CAD rendering) | 175 to 185 ms | 343 to 370 ms | 245 to 249 ms |
+| Mode | Olivier's laptop (20 threads), before | Laptop, after the edges by bands and the binning | Workspace (2 cores), before | Workspace, after the edges by bands |
+|---|---|---|---|---|
+| `gearbox` (the gears turning) | 66 to 69 ms | **57 to 59 ms** (shadows 12, main pass 33 to 35) | 254 to 274 ms | unchanged (no edges) |
+| `gearboxstill` (the shadow map kept) | 50 to 60 ms | 46 to 62 ms (noisy) | 229 to 259 ms | unchanged (no edges) |
+| `gearboxcad` (the CAD rendering) | 175 to 185 ms | **49 to 51 ms** | 343 to 370 ms | 245 to 249 ms |
 
 The image is the same: the checksums of `PerfBench` did not change. The CAD rendering now costs about what the
 shading alone costs; the drawing of the edges adds little.
+
+Then the faces were **binned** by band (DESIGN.md §8): each band of the screen used to go through all the 36,500
+faces, 80 bands with 20 threads, in the shadow pass and in the main pass. Same images; with 20 threads simulated on 2
+cores, `gearbox` from 403 to 274 ms per image (the shadow pass from 96 to 32 ms); with 2 threads, from 274 to 257 ms. On
+Olivier's laptop, both steps together: `gearbox` from 67 to 58 ms (-14 %), and the CAD rendering from 177 to 50 ms, now
+faster than the shading: the floor around the stage is taken out in the CAD rendering (§6), and with it many textured
+pixels and much of the haze.

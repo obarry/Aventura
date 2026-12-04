@@ -1278,3 +1278,15 @@ drawn by bands with the faces, each line cut at the rows of the band, the same i
 245-249 ms in the workspace, as much as the shading alone. The same baseline shows about 125 to 145 MB allocated per
 frame on the gearbox, against 4.4 for UrbanScape: to be investigated (the consumers created per face and per band,
 D3, are a first suspect).
+
+**Update (December 4, 2026): the allocations, and the binning.** A JFR profile of the gearbox attributes 77 % of the
+allocated memory to `java.awt.Color`: a new `Color` for each texture read (`Texture.getInterpolatedColor()`), two
+`float[]` and a `Color` for each multiplication by the color of the Element (`ColorTools.multColors()`), at every
+textured pixel (D2). A trial that removed a third of it (52 MB per frame) gained no measurable time: the young
+generation of the garbage collector recycles these short-lived objects well (about 7 ms of pauses per frame of 280 in
+the workspace). The real fix, floats instead of `Color` through the `Material` API, is a large change for an uncertain
+gain: left for later. What the same measures found instead: each band of the `BandRasterizer` went through every
+face of the list, 80 bands with 20 threads, 80 times the 36,500 faces of the gearbox per pass. The faces are now
+**binned** by band before the threads start (`BandRasterizer.bin()`, see DESIGN.md §8): the same images (the
+checksums of all the modes of `PerfBench` unchanged); with 20 threads simulated on 2 cores, `SHADOWS` from 96 to
+about 31 ms and `MAIN_PASS` from 263 to about 195 on `gearbox`; with 2 threads, a few ms on each pass.

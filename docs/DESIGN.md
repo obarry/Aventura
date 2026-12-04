@@ -1097,6 +1097,16 @@ lot. So the screen is cut into **more bands than threads** (`BANDS_PER_THREAD` =
 finish at about the same time. With 2 threads and 2 bands, the prototype gained nothing (the top band was mostly
 sky); with 8 bands, ×1.8.
 
+**Binning (December 2026).** Each band used to go through every face of the list and skip those out of its rows
+(`TriangleRasterizer.coversNoRow()`). With 20 threads, that is 80 bands, and 80 tests of each of the 36,500 faces of
+`GearboxShowcase`, in the main pass and in the shadow map: a cost that grew with the number of threads. Now, before
+the threads start, the rendering thread sorts the faces into **bins**, one per band, as the GPUs that draw by tiles
+do (`BandRasterizer.bin()`): from the rows of its lowest and highest corners (with a row of margin), each face is
+appended to the bins of the bands it may cross, in the order of the list. A band then goes through its own bin only.
+A face cut by the near plane has no meaningful projection: it goes into every bin. The image does not change (the
+order in each band is kept, the checksums of `PerfBench` are the same); with 20 threads simulated on 2 cores, the
+shadow pass of the gearbox went from 96 to about 31 ms and the main pass from 263 to about 195.
+
 **The tools of the JDK, and why these ones.**
 
 | Choice | Reason |
@@ -1189,7 +1199,7 @@ principle, ownership of the pixels, with very different means.
 | Unit of parallelism | Thousands of lanes, in groups of 32 or 64 running the same instruction (SIMT) | A few to a few tens of threads, each running ordinary scalar Java |
 | Who writes a pixel | Any shader core; order and atomicity of the writes guaranteed by fixed-function units (ROPs) | Only the thread of its band: the guarantee comes from the organization, not from hardware |
 | Order of the primitives | Guaranteed per pixel by the APIs (OpenGL, Direct3D, Vulkan): the result is as if drawn in order | The same guarantee, by construction: each band draws the faces in the order of the list |
-| Rasterization | Fixed-function hardware, often by tiles (binning on mobile GPUs) | `TriangleRasterizer`, plain Java, by bands of rows (tiles in the roadmap) |
+| Rasterization | Fixed-function hardware, often by tiles (binning on mobile GPUs) | `TriangleRasterizer`, plain Java, by bands of rows, the faces binned by band (tiles in the roadmap) |
 | Vertex / fragment stages | Programmable shaders, compiled for the GPU | Geometry stage and `FragmentConsumer`s, plain Java objects |
 | Post-processes | Full-screen passes or compute shaders | `BandTask`s over rows, on the same threads |
 | Hidden surfaces | Early-Z, Hi-Z, in hardware | Front-to-back sort, then the depth test before the shading (audit R5) |
