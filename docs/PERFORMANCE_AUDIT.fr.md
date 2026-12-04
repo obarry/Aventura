@@ -1311,3 +1311,16 @@ modes pour la boîte de vitesses (`gearbox`, `gearboxstill`, `gearboxcad`) : le 
 dans l'espace de travail, autant que l'ombrage seul. La même référence montre environ 125 à 145 Mo alloués par image sur
 la boîte de vitesses, contre 4,4 pour UrbanScape : à analyser (les consumers créés par face et par bande,
 D3, sont un premier suspect).
+
+**Mise à jour (4 décembre 2026) : les allocations, et le tri par bande.** Un profil JFR de la boîte de vitesses
+attribue 77 % de la mémoire allouée à `java.awt.Color` : une nouvelle `Color` à chaque lecture de texture
+(`Texture.getInterpolatedColor()`), deux `float[]` et une `Color` à chaque multiplication par la couleur de l'Element
+(`ColorTools.multColors()`), à chaque pixel texturé (D2). Un essai qui en supprimait un tiers (52 Mo par image) n'a
+fait gagner aucun temps mesurable : la jeune génération du ramasse-miettes recycle bien ces objets éphémères (environ
+7 ms de pauses par image de 280 dans l'espace de travail). La vraie correction, des flottants au lieu de `Color` dans
+l'API `Material`, est un gros changement pour un gain incertain : laissée pour plus tard. Ce que les mêmes mesures ont
+trouvé à la place : chaque bande du `BandRasterizer` parcourait toutes les faces de la liste, 80 bandes avec 20
+threads, 80 fois les 36 500 faces de la boîte de vitesses par passe. Les faces sont maintenant **triées par bande**
+avant le départ des threads (`BandRasterizer.bin()`, voir DESIGN.md §8) : les mêmes images (les sommes de contrôle de
+tous les modes de `PerfBench` inchangées) ; avec 20 threads simulés sur 2 cœurs, `SHADOWS` passe de 96 à environ 31 ms
+et `MAIN_PASS` de 263 à environ 195 sur `gearbox` ; avec 2 threads, quelques ms sur chaque passe.

@@ -38,21 +38,29 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntConsumer;
 
 import com.aventura.context.PerspectiveContext;
+import com.aventura.model.perspective.PerspectiveType;
+import com.aventura.model.world.Vertex;
+import com.aventura.model.world.triangle.Triangle;
 
 /**
  * Rasterizes the faces of a DrawList with several threads (see docs/PERFORMANCE_AUDIT.md, multithreading): the
  * main pass of the RenderEngine, and the shadow maps (ShadowingLight, in the screen of the light). The same threads
  * also run the post-processes of the image by bands (runBands(): atmosphere, visible lights).
  *
- * The screen is cut into horizontal bands of rows. A thread takes a band, goes through ALL the faces of the list,
- * in their order, and draws only the pixels of its band (TriangleRasterizer.setRows()); then it takes the next free
- * band, until there is none left. So:
+ * The screen is cut into horizontal bands of rows. Before the threads start, the faces are <b>sorted into the bands</b>
+ * they cross ("binning", as the GPUs that draw by tiles do): the rendering thread computes once the rows each face
+ * covers, and appends its index to the list of each band in those rows (bin()). A thread then takes a band, goes
+ * through the faces of its list, in the order of the DrawList, and draws only the pixels of its band
+ * (TriangleRasterizer.setRows()); then it takes the next free band, until there is none left. So:
  * <ul>
  * <li>no two threads ever write the same pixel, of the image or of the ZBuffer: no lock is needed;</li>
  * <li>each pixel sees the faces in the same order as with a single thread: the image is exactly the same,
  *     whatever the number of threads;</li>
  * <li>there are several bands per thread (BANDS_PER_THREAD), handed out as the threads become free: a thread whose
- *     bands are empty (sky) takes more of them, and they all finish at about the same time.</li>
+ *     bands are empty (sky) takes more of them, and they all finish at about the same time;</li>
+ * <li>a band does not go through the faces that do not cross it. Without the binning, each band tested every face of
+ *     the list: with 20 threads, 80 bands, and 80 times the 36,500 faces of the gearbox demo for each pass, a cost
+ *     that grew with the number of threads.</li>
  * </ul>
  *
  * The threads are created once, here, and reused from frame to frame (a fixed pool): creating threads at each frame
@@ -91,6 +99,11 @@ public class BandRasterizer {
 	private ZBuffer zBuffer;
 	private int firstRow, endRow, bandHeight, bandCount;
 	private final AtomicInteger nextBand = new AtomicInteger();
+
+	// The bins: for each band, the indexes in the DrawList of the commands that may cross it, in the order of the list
+	// (bin()). Reused from one call to the next, grown when needed.
+	private int[][] bins = new int[0][];
+	private int[] binSizes = new int[0];
 
 	/**
 	 * Creates the threads.
@@ -133,6 +146,7 @@ public class BandRasterizer {
 		bandHeight = (rows + workers.size() * BANDS_PER_THREAD - 1) / (workers.size() * BANDS_PER_THREAD);
 		bandCount = (rows + bandHeight - 1) / bandHeight;
 		nextBand.set(0);
+		bin();
 
 		// Start all the workers and wait until they have all finished (the end of the frame's rasterization)
 		invokeAll(workers);
@@ -154,6 +168,47 @@ public class BandRasterizer {
 		this.drawList = null;
 		this.renderer = null;
 		this.zBuffer = null;
+	}
+
+	/**
+	 * Sorts the commands of the DrawList into the bands they may cross (the bins): the rows from the lowest to the
+	 * highest corner of the triangle, on the screen, with a row of margin (a face covers the rows from ceil(lowest) to
+	 * ceil(highest), excluded, an edge rounds its pixels to the nearest row). A command whose corners are not all in
+	 * front of the camera (a face that the near plane cuts, under a frustum projection) has no meaningful projection:
+	 * it goes into every band, as before the binning. The rasterizer of each band still draws only its rows: a margin
+	 * too wide costs a test, never a pixel.
+	 */
+	private void bin() {
+		if (bins.length < bandCount) {
+			bins = Arrays.copyOf(bins, bandCount);
+			binSizes = Arrays.copyOf(binSizes, bandCount);
+		}
+		Arrays.fill(binSizes, 0, bandCount, 0);
+		int halfHeight = perspectiveCtx.getPixelHalfHeight();
+		boolean frustum = perspectiveCtx.getPerspectiveType() == PerspectiveType.FRUSTUM;
+		float near = frustum ? perspectiveCtx.getPerspective().getNear() : 0;
+		for (int i = 0; i < drawList.size(); i++) {
+			Triangle t = drawList.get(i).triangle;
+			int firstBand = 0, lastBand = bandCount - 1;
+			if (!frustum || NearPlaneClipper.isInFront(t.getV1(), t.getV2(), t.getV3(), near)) {
+				float y1 = yScreen(t.getV1(), halfHeight), y2 = yScreen(t.getV2(), halfHeight), y3 = yScreen(t.getV3(), halfHeight);
+				int first = (int) Math.floor(Math.min(y1, Math.min(y2, y3))) - 1;
+				int end = (int) Math.ceil(Math.max(y1, Math.max(y2, y3))) + 1; // Excluded
+				if (end <= firstRow || first >= endRow) continue; // Out of the screen: in no band
+				firstBand = Math.max(0, (first - firstRow) / bandHeight);
+				lastBand = Math.min(bandCount - 1, (end - 1 - firstRow) / bandHeight);
+			}
+			for (int band = firstBand; band <= lastBand; band++) {
+				if (binSizes[band] == (bins[band] == null ? 0 : bins[band].length)) {
+					bins[band] = bins[band] == null ? new int[256] : Arrays.copyOf(bins[band], bins[band].length * 2);
+				}
+				bins[band][binSizes[band]++] = i;
+			}
+		}
+	}
+
+	private static float yScreen(Vertex v, int halfHeight) {
+		return v.getProjPos().get3DY() * halfHeight;
 	}
 
 	/**
@@ -278,7 +333,9 @@ public class BandRasterizer {
 			while ((band = nextBand.getAndIncrement()) < bandCount) {
 				int bandFirstRow = firstRow + band * bandHeight;
 				rasterizer.setRows(bandFirstRow, Math.min(bandFirstRow + bandHeight, endRow));
-				for (int i = 0; i < size; i++) {
+				int[] bin = bins[band];
+				for (int k = 0; k < binSizes[band]; k++) {
+					int i = bin[k]; // The faces of this band only, in the order of the list
 					rasterizer.resetStats();
 					renderer.rasterizeFace(drawList.get(i), rasterizer);
 					lines[i] += rasterizer.getRasterizedLines();
