@@ -114,6 +114,16 @@ public class TriangleRasterizer {
 		this.endBandRow = endRow;
 	}
 
+	/** @return the first row of the band of setRows() (inclusive), Integer.MIN_VALUE for the whole screen */
+	public int getFirstBandRow() {
+		return firstBandRow;
+	}
+
+	/** @return the end of the band of setRows() (exclusive), Integer.MAX_VALUE for the whole screen */
+	public int getEndBandRow() {
+		return endBandRow;
+	}
+
 	/**
 	 * Cancels setRows(): draws on the whole screen (the default).
 	 */
@@ -598,4 +608,4 @@ public class TriangleRasterizer {
 			this.texCoord = texCoord;
 		}
 	}
-}
+}

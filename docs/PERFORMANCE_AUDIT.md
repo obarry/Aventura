@@ -1272,4 +1272,9 @@ over a lap of the helicopter with the gears turning (see GEARBOX.md §11, The se
 `perf-multithreading`. A related finding of the same work: a draw list with edges (`setRenderingLines(true)`, or
 `MONOCHROME`) is rasterized by the rendering thread alone, its faces included (see BACKLOG §5): the depth-tested edges
 write their pixels directly and could be drawn by bands too. The CAD rendering of the gearbox measures it: 311 ms per
-image against 217 for the shading alone, on 2 cores.
+image against 217 for the shading alone, on 2 cores. **Done** on `perf-multithreading`: the depth-tested edges are
+drawn by bands with the faces, each line cut at the rows of the band, the same image (the checksums unchanged);
+`PerfBench` has gearbox modes for it (`gearbox`, `gearboxstill`, `gearboxcad`): the CAD rendering from 343-370 to
+245-249 ms in the workspace, as much as the shading alone. The same baseline shows about 125 to 145 MB allocated per
+frame on the gearbox, against 4.4 for UrbanScape: to be investigated (the consumers created per face and per band,
+D3, are a first suspect).

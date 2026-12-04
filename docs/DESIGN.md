@@ -1168,8 +1168,11 @@ What **stays sequential** today:
 - the geometry stage (≈ 1 to 2% of a frame) and the geometry of each shadow map in the space of the light;
 - the shadow maps of several lights, and the 6 faces of the cube map of a `PointLight`, one after the other (each
   one is rasterized in parallel; running them side by side needs D4 first);
-- everything drawn with lines: the `LINE` type, edges, normals, overlays. They go through the `Graphics2D` of the
-  view, which is not thread-safe, so a `DrawList` that holds lines is executed by the rendering thread alone;
+- the lines drawn through the `Graphics2D` of the view, which is not thread-safe: the `LINE` type, the normals, the
+  overlays. A `DrawList` that holds them is executed by the rendering thread alone. The depth-tested edges (`MONOCHROME`,
+  `UNLIT` and the lit types with `setRenderingLines(true)`) write their pixels one by one: they are drawn by bands with
+  the faces, each line cut at the rows of the band (`ScreenLineRenderer.drawTriangleEdgesDepthTested(..., firstRow,
+  endRow)`, December 2026), giving the image of one thread;
 - the copy of the image into the window, done by the GUI toolkit.
 
 For **extensions** (§10): a `FragmentConsumer`, a `Material`, a `Fog` or a `BandTask` is **called by several threads
@@ -1336,7 +1339,8 @@ of each edge is found once per Element (`EdgeTopology`: the edges are matched by
 a fine grid, so that two vertices at the same place, one per face, make one edge); its silhouettes are found at each
 frame, from the facing of the triangle on the other side. A sharp edge seen from two faces is drawn once.
 `setEdgeColor()` gives the edges a colour of their own (black over the shading, for the look of a CAD rendering).
-Tested by `TestSharpEdges`. A list with edges is rasterized by the rendering thread alone (§8), as before.
+Tested by `TestSharpEdges`. The edges are drawn by bands of the screen with the faces, by all the threads (§8): the same
+image as one thread, checked by `TestSharpEdges`.
 The former `PLAIN` type (interpolated normals, texture always forced) was removed in September 2026:
 use `FLAT` for a faceted look, or `INTERPOLATE` with `setTextureProcessing(true)`.
 

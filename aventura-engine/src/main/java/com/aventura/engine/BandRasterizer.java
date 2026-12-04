@@ -69,8 +69,9 @@ import com.aventura.context.PerspectiveContext;
 public class BandRasterizer {
 
 	/**
-	 * Draws one face of the DrawList with the given TriangleRasterizer (the one of the calling thread). Implemented
-	 * by RenderEngine.rasterizeFace(), which creates the FragmentConsumer of the face.
+	 * Draws one command of the DrawList with the given TriangleRasterizer (the one of the calling thread), in the band
+	 * of rows set on it: a face, or the depth-tested edges of a triangle. Implemented by RenderEngine.rasterizeFace(),
+	 * which creates the FragmentConsumer of a face.
 	 */
 	public interface FaceRenderer {
 		void rasterizeFace(DrawList.Command command, TriangleRasterizer rasterizer);
@@ -112,7 +113,7 @@ public class BandRasterizer {
 	 * Rasterizes all the faces of the list, with all the threads, and returns when they are all drawn. The faces'
 	 * statistics are then recorded into stats, face by face in the order of the list, as a single thread would.
 	 *
-	 * @param drawList       the faces to draw (no edges or normals: see DrawList.hasOnlyFaces())
+	 * @param drawList       the faces to draw, and the depth-tested edges over them (see DrawList.canRunInBands())
 	 * @param perspectiveCtx the size of the screen
 	 * @param zBuffer        the ZBuffer of the screen
 	 * @param renderer       draws one face, called by the threads
@@ -139,6 +140,7 @@ public class BandRasterizer {
 		// Statistics: each worker has counted the lines and pixels of each face in its own bands; their sums are
 		// the counts of the face on the whole screen
 		for (int i = 0; i < drawList.size(); i++) {
+			if (!drawList.get(i).kind.isFace()) continue; // An edge: no statistics, as with a single thread
 			int lines = 0, rendered = 0, discarded = 0;
 			for (Worker worker : workers) {
 				lines += worker.lines[i];
