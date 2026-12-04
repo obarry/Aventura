@@ -1305,4 +1305,9 @@ step). R9 et MT5 restent à faire, sur `perf-multithreading`. Une constatation d
 des arêtes (`setRenderingLines(true)`, ou `MONOCHROME`) est rastérisée par le seul thread de rendu, faces comprises (voir
 BACKLOG §5) : les arêtes testées en profondeur écrivent leurs pixels directement et pourraient elles aussi être
 dessinées par bandes. Le rendu CAO de la boîte de vitesses le mesure : 311 ms par image contre 217 pour l'ombrage seul,
-sur 2 cœurs.
+sur 2 cœurs. **Fait** sur `perf-multithreading` : les arêtes testées en profondeur sont dessinées par bandes avec les
+faces, chaque ligne coupée aux rangées de la bande, la même image (les sommes de contrôle inchangées) ; `PerfBench` a des
+modes pour la boîte de vitesses (`gearbox`, `gearboxstill`, `gearboxcad`) : le rendu CAO passe de 343-370 à 245-249 ms
+dans l'espace de travail, autant que l'ombrage seul. La même référence montre environ 125 à 145 Mo alloués par image sur
+la boîte de vitesses, contre 4,4 pour UrbanScape : à analyser (les consumers créés par face et par bande,
+D3, sont un premier suspect).

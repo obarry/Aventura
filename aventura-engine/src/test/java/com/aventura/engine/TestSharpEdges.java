@@ -106,8 +106,35 @@ public class TestSharpEdges {
 		assertEquals("the same edges as the hidden lines", mono, lit, mono * 0.1);
 	}
 
+	@Test
+	public void testImage_sameWithSeveralThreads() {
+		System.out.println("***** Test sharp edges : the edges drawn by bands of the screen, the same image as one thread *****");
+		for (RenderingType type : new RenderingType[] { RenderingType.INTERPOLATE, RenderingType.MONOCHROME }) {
+			for (float angle : new float[] { 0, 30 }) {
+				BufferedImage one = render(new Cylinder(3, 1, 32), type, angle, 1);
+				BufferedImage four = render(new Cylinder(3, 1, 32), type, angle, 4);
+				int different = 0;
+				for (int y = 0; y < one.getHeight(); y++) for (int x = 0; x < one.getWidth(); x++) if (one.getRGB(x, y) != four.getRGB(x, y)) different++;
+				assertEquals(type + ", edge angle " + angle + ": pixels that differ", 0, different);
+			}
+		}
+	}
+
 	/** Renders an Element in white edges (or black over a white shading) and counts the pixels of the edges. */
 	static int linePixels(com.aventura.model.world.Element element, RenderingType type, float edgeAngle) {
+		BufferedImage image = render(element, type, edgeAngle, RenderContext.RENDER_THREADS_AUTO);
+		Color edge = edgeColor(type);
+		int n = 0;
+		for (int y = 0; y < image.getHeight(); y++) for (int x = 0; x < image.getWidth(); x++) if ((image.getRGB(x, y) & 0xFFFFFF) == (edge.getRGB() & 0xFFFFFF)) n++;
+		return n;
+	}
+
+	static Color edgeColor(RenderingType type) {
+		return type == RenderingType.MONOCHROME ? Color.WHITE : Color.RED;
+	}
+
+	/** Renders an Element with its edges, with the given number of threads (RenderContext.setRenderThreads()). */
+	static BufferedImage render(com.aventura.model.world.Element element, RenderingType type, float edgeAngle, int threads) {
 		World world = new World();
 		world.setBackgroundColor(Color.BLACK);
 		element.setColor(Color.WHITE);
@@ -119,7 +146,8 @@ public class TestSharpEdges {
 		RenderContext context = new RenderContext(RenderContext.RENDER_STANDARD_INTERPOLATE);
 		context.setRenderingType(type);
 		context.setEdgeAngle(edgeAngle);
-		Color edge = type == RenderingType.MONOCHROME ? Color.WHITE : Color.RED;
+		context.setRenderThreads(threads);
+		Color edge = edgeColor(type);
 		if (type != RenderingType.MONOCHROME) {
 			context.setRenderingLines(true);
 			context.setEdgeColor(edge);
@@ -134,9 +162,6 @@ public class TestSharpEdges {
 			engine.close();
 			Tracer.stats = stats;
 		}
-		BufferedImage image = view.getImageView();
-		int n = 0;
-		for (int y = 0; y < image.getHeight(); y++) for (int x = 0; x < image.getWidth(); x++) if ((image.getRGB(x, y) & 0xFFFFFF) == (edge.getRGB() & 0xFFFFFF)) n++;
-		return n;
+		return view.getImageView();
 	}
 }

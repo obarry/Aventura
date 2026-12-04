@@ -6,6 +6,7 @@ import java.util.Arrays;
 
 import com.aventura.context.PerspectiveContext;
 import com.aventura.context.RenderContext;
+import com.aventura.demo.gearbox.GearboxShowcase;
 import com.aventura.engine.FrameTimer;
 import com.aventura.engine.RenderEngine;
 import com.aventura.math.vector.Vector3;
@@ -62,6 +63,13 @@ import com.aventura.view.ImageView;
  *     sunglow    the same view with the visible sun (disc, halo, lens flare, light shafts)
  *     atmosphere no shadows, with the haze of the distance and a spherical fog around the central building
  *
+ * and three modes on the World of GearboxShowcase (1280 x 720, about 36,500 triangles, textures, reflections of the
+ * metals, a shadow map of 1024 pixels), the camera on the lap of the helicopter:
+ *
+ *     gearbox      the gears turning: the shadow map drawn again at each frame (the cost the demo pays)
+ *     gearboxstill the gears stopped: the shadow map kept, only the camera moves
+ *     gearboxcad   the gears turning, in the CAD rendering: the sharp edges drawn over the shading
+ *
  * For each mode it prints the median time of a frame and of each of its phases (FrameTimer), the memory allocated
  * per frame by all the threads, and a checksum of the last image: an optimization that does not change the
  * images must leave every checksum unchanged.
@@ -85,7 +93,11 @@ import com.aventura.view.ImageView;
  */
 public class PerfBench {
 
-	static final String[] MODES = { "noshadow", "hard", "pcf", "kept", "point", "spot", "sunview", "sunglow", "atmosphere" };
+	static final String[] MODES = { "noshadow", "hard", "pcf", "kept", "point", "spot", "sunview", "sunglow", "atmosphere", "gearbox",
+			"gearboxstill", "gearboxcad" };
+
+	/** GearboxShowcase between two frames: the time of the helicopter (seconds), the angle of the input shaft (radians) */
+	static final float GEARBOX_STEP = 0.25f, GEARBOX_INPUT_STEP = 0.05f;
 
 	/** Angle step of the helicopter flight between two frames, in radians */
 	static final float FLIGHT_STEP = 0.05f;
@@ -105,7 +117,7 @@ public class PerfBench {
 		Tracer.stats = false; // One line per frame would disturb the measure
 		System.out.println("Render threads: " + (renderThreads == RenderContext.RENDER_THREADS_AUTO
 				? "one per processor (" + Runtime.getRuntime().availableProcessors() + ")" : renderThreads));
-		System.out.println("Mode        frame ms  (SETUP  SHADOWS  GEOMETRY  MAIN_PASS  OVERLAYS  PRESENT)  MB/frame  checksum");
+		System.out.println("Mode          frame ms  (SETUP  SHADOWS  GEOMETRY  MAIN_PASS  OVERLAYS  PRESENT)  MB/frame  checksum");
 		for (String mode : modes) {
 			System.out.println(run(mode, warmup, frames, renderThreads));
 		}
@@ -113,6 +125,7 @@ public class PerfBench {
 
 	/** Renders warmup + frames images in this mode, and returns the result line */
 	static String run(String mode, int warmup, int frames, int renderThreads) {
+		if (mode.startsWith("gearbox")) return runGearbox(mode, warmup, frames, renderThreads);
 
 		World world = UrbanScape.createWorld();
 		Lighting lighting = UrbanScape.createLighting();
@@ -154,14 +167,7 @@ public class PerfBench {
 		RenderEngine engine = new RenderEngine(world, lighting, camera, context, perspective);
 		engine.setView(view);
 
-		com.sun.management.ThreadMXBean threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
-
-		int nbPhases = FrameTimer.Phase.values().length;
-		float[] frameMillis = new float[frames];
-		float[][] phaseMillis = new float[nbPhases][frames];
-		long allocated = 0;
-
-		for (int i = 0; i < warmup + frames; i++) {
+		return measure(mode, engine, view, warmup, frames, i -> {
 			Vector4 eye = flight.getEye(i * FLIGHT_STEP);
 			Vector4 focus = flight.getFocus();
 			if (towardsSun) {
@@ -170,9 +176,48 @@ public class PerfBench {
 				focus = new Vector4(eye.getX() + toSun.getX() * 10, eye.getY() + toSun.getY() * 10, eye.getZ() + toSun.getZ() * 10 - 6, 1);
 			}
 			camera.updateCamera(eye, focus, Vector4.zAxis());
-
-			long allocatedBefore = allocatedBytes(threads);
 			engine.render();
+		});
+	}
+
+	/**
+	 * The modes of GearboxShowcase: its World, its lighting and its contexts as in the demo, rendered off-screen, the
+	 * camera on the lap of the helicopter, the gears turning (or not) by GEARBOX_INPUT_STEP at each frame.
+	 */
+	static String runGearbox(String mode, int warmup, int frames, int renderThreads) {
+		GearboxShowcase demo = new GearboxShowcase();
+		demo.createScene();
+		demo.getRenderContext().setRenderThreads(renderThreads);
+		ImageView view = new ImageView(GearboxShowcase.createPerspectiveContext(1280));
+		view.setImageReuse(true);
+		demo.setView(view);
+		if (mode.equals("gearboxcad")) demo.setRendering(GearboxShowcase.Rendering.CAD);
+		boolean turning = !mode.equals("gearboxstill");
+		demo.setGears(0, 0);
+		demo.showHelicopterAt(0);
+		return measure(mode, demo.getRenderer(), view, warmup, frames, i -> {
+			if (turning) demo.setGears(i * GEARBOX_INPUT_STEP, 0); // The gearbox has moved: its shadow map is drawn again
+			demo.showHelicopterAt(i * GEARBOX_STEP);
+			demo.renderImage();
+		});
+	}
+
+	/**
+	 * Calls the given frame (it moves the scene and renders) warmup + frames times, measures the last frames, and
+	 * returns the result line: the medians of the frame and of its phases, the memory allocated per frame, the checksum
+	 * of the last image.
+	 */
+	static String measure(String mode, RenderEngine engine, ImageView view, int warmup, int frames, java.util.function.IntConsumer frame) {
+		com.sun.management.ThreadMXBean threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+
+		int nbPhases = FrameTimer.Phase.values().length;
+		float[] frameMillis = new float[frames];
+		float[][] phaseMillis = new float[nbPhases][frames];
+		long allocated = 0;
+
+		for (int i = 0; i < warmup + frames; i++) {
+			long allocatedBefore = allocatedBytes(threads);
+			frame.accept(i);
 			if (i >= warmup) {
 				int k = i - warmup;
 				allocated += allocatedBytes(threads) - allocatedBefore;
@@ -184,7 +229,7 @@ public class PerfBench {
 			}
 		}
 
-		StringBuilder line = new StringBuilder(String.format("%-10s %8.1f  (", mode, median(frameMillis)));
+		StringBuilder line = new StringBuilder(String.format("%-12s %8.1f  (", mode, median(frameMillis)));
 		for (int p = 0; p < nbPhases; p++) {
 			line.append(String.format(p == 0 ? "%.1f" : " %.1f", median(phaseMillis[p])));
 		}

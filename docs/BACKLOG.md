@@ -320,12 +320,12 @@ Follow-ups identified while doing it:
   `INTERPOLATE` (`setRenderingLines(true)`) are depth-tested, like those of `MONOCHROME` and `UNLIT`;
   `RenderContext.setEdgeColor()`; `setEdgeAngle(degrees)` draws only the sharp edges, the borders and the silhouettes,
   for every type that draws edges (`EdgeTopology`, see [DESIGN.md §9](DESIGN.md#9-configuration-the-two-contexts)).
-  Tested by `TestSharpEdges`. Left for later:
-  - a list with edges is still rasterized by the rendering thread alone (the lines were drawn through the Graphics2D of
-    the view): with `setRenderingLines(true)` the faces lose the multithreading. The depth-tested edges write the
-    pixels directly (`drawPixel()`), so they could be drawn by bands too, clipped to the rows of each band, giving the
-    same image. Measured on the CAD rendering of `GearboxShowcase` (December 2026): 311 ms per image against 217 for
-    the shading alone, on 2 cores; to be done on `perf-multithreading`;
+  Tested by `TestSharpEdges`. **Done (December 2026), on `perf-multithreading`**: the depth-tested edges are drawn by
+  bands of the screen with the faces, by all the threads, each line cut at the rows of the band; only the `LINE` type
+  and the normals, drawn through the Graphics2D of the view, keep a list in the rendering thread alone
+  (`DrawList.canRunInBands()`). The same image as one thread (the checksums of `PerfBench` unchanged); the CAD rendering
+  of `GearboxShowcase` from 343-370 to 245-249 ms per image in the workspace (2 cores), as much as the shading alone
+  (see GEARBOX.md §11). Left for later:
   - the edges of faces that touch in the same plane flicker, drawn and hidden by turns (the walls of the gearbox on
     their base): the models avoid it (the ribs of the gearbox are sunk into its walls);
   - the creases of the silhouettes are found from the facing of the neighbor triangle at each frame: a cost per edge

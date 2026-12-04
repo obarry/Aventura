@@ -116,6 +116,7 @@ public class DrawList {
 	private final ArrayList<Command> commands = new ArrayList<Command>();
 	private int size = 0;
 	private int lineCommands = 0; // Commands that are not faces (edges, normals), see hasOnlyFaces()
+	private int graphicsCommands = 0; // Commands drawn through the Graphics2D of the view (EDGES, NORMALS), see canRunInBands()
 
 	/**
 	 * @return a command to fill, appended at the end of the list (a recycled one when possible)
@@ -128,16 +129,27 @@ public class DrawList {
 		command.kind = kind;
 		command.triangle = triangle;
 		if (!kind.isFace()) lineCommands++;
+		if (kind == Kind.EDGES || kind == Kind.NORMALS) graphicsCommands++;
 		return command;
 	}
 
 	/**
-	 * @return true if the list contains faces only (no edges, no normals): the faces can then be rasterized by
-	 *         several threads (see BandRasterizer). The lines are drawn through the Graphics2D of the GUIView, which
-	 *         is not thread-safe, so a list with lines is executed by the rendering thread alone.
+	 * @return true if the list contains faces only (no edges, no normals): the faces can then be sorted from the nearest
+	 *         to the farthest (RenderEngine.sortFrontToBack()); a line must stay after the face it is drawn over
 	 */
 	public boolean hasOnlyFaces() {
 		return lineCommands == 0;
+	}
+
+	/**
+	 * @return true if the list can be rasterized by several threads, by bands of the screen (see BandRasterizer): its
+	 *         faces and its depth-tested edges (EDGES_DEPTH_TESTED) write their pixels one by one, each thread in its
+	 *         own band. The EDGES (wireframe, LINE rendering type) and the NORMALS are drawn through the Graphics2D of
+	 *         the GUIView, which is not thread-safe: a list with them is executed by the rendering thread alone.
+	 * @since Dec 2026
+	 */
+	public boolean canRunInBands() {
+		return graphicsCommands == 0;
 	}
 
 	/**
@@ -170,5 +182,6 @@ public class DrawList {
 		}
 		size = 0;
 		lineCommands = 0;
+		graphicsCommands = 0;
 	}
 }

@@ -762,16 +762,17 @@ public class RenderEngine {
 	 * empties it. The faces go through the TriangleRasterizer and a FragmentConsumer (with lighting or not), the
 	 * edges and normal vectors through the ScreenLineRenderer.
 	 *
-	 * With several threads (RenderContext.setRenderThreads()), the faces are shared between them by bands of the
-	 * screen (BandRasterizer), giving the same image. A list with edges or normals is executed by the rendering
-	 * thread alone: the lines are drawn through the Graphics2D of the GUIView, which is not thread-safe.
+	 * With several threads (RenderContext.setRenderThreads()), the faces and the depth-tested edges are shared between
+	 * them by bands of the screen (BandRasterizer), giving the same image. A list with the edges of the LINE rendering
+	 * type or with normals is executed by the rendering thread alone: they are drawn through the Graphics2D of the
+	 * GUIView, which is not thread-safe.
 	 */
 	private void rasterizeDrawList() {
 		BandRasterizer bands = getBandRasterizer();
 		if (drawList.hasOnlyFaces()) {
 			sortFrontToBack();
 		}
-		if (bands != null && drawList.hasOnlyFaces()) {
+		if (bands != null && drawList.canRunInBands()) {
 			bands.rasterize(drawList, perspectiveContext, mainZBuffer, this::rasterizeFace, stats);
 		} else {
 			rasterizeDrawListSequentially();
@@ -875,8 +876,9 @@ public class RenderEngine {
 	/**
 	 * Rasterizes the face of a FILL command with the given TriangleRasterizer: the one of the rendering thread, or
 	 * the one of a thread of the BandRasterizer, restricted to a band of the screen. The statistics of the face are
-	 * left in the rasterizer's counters. Called by several threads at the same time: it only reads the command and
-	 * the fields of this RenderEngine.
+	 * left in the rasterizer's counters. An EDGES_DEPTH_TESTED command draws its edges in the same band of rows
+	 * (ScreenLineRenderer.drawTriangleEdgesDepthTested()). Called by several threads at the same time: it only reads
+	 * the command and the fields of this RenderEngine.
 	 *
 	 * Clips the face against the near plane first when the camera uses a Frustum projection -- see
 	 * NearPlaneClipper's class Javadoc for why Orthographic never needs it (w is always 1, no perspective divide to
@@ -885,6 +887,12 @@ public class RenderEngine {
 	 */
 	private void rasterizeFace(DrawList.Command command, TriangleRasterizer rasterizer) {
 		Triangle t = command.triangle;
+		if (command.kind == DrawList.Kind.EDGES_DEPTH_TESTED) {
+			// The edges over a face, in the band of the rasterizer (the whole screen with a single thread)
+			screenLineRenderer.drawTriangleEdgesDepthTested(t, command.lineColor, mainZBuffer, command.edgeMask,
+					rasterizer.getFirstBandRow(), rasterizer.getEndBandRow());
+			return;
+		}
 		boolean clipped = perspectiveContext.getPerspectiveType() == PerspectiveType.FRUSTUM
 				&& !NearPlaneClipper.isInFront(t.getV1(), t.getV2(), t.getV3(), perspectiveContext.getPerspective().getNear());
 
@@ -1163,4 +1171,4 @@ public class RenderEngine {
 	}
 
 
-}
+}

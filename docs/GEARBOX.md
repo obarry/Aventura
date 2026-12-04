@@ -534,7 +534,7 @@ the `features` branch, with the `castShadows` switch of the rim light (§11), th
 | The shadow pass is paid at every image when the gears turn, and most of it is a fixed cost per light: all the 36,500 triangles transformed in the space of the light (sequentially), then set up for the rasterization (all of them: the shadow pass does not cull faces) | About 20 ms per light in the workspace, whatever the size of the map: the rim light costs as much as the key light (§11) | **Raised in priority** (November 30): the geometry of the shadow maps in parallel (audit MT5), the culling of the faces of closed Elements in the shadow pass (audit R9), a `castShadows` switch per light (backlog §3) |
 | Every directional light cast shadows (the switch is done) | The rim light drew a map it hardly needs: about 40% of the shadow pass | `setCastShadows(false)`, used by the demo |
 | The shadow maps are drawn again whole when one Element moves | The static casing and floor are drawn again with the gears | A static and a dynamic map per light, the moving casters drawn over a copy of the static one: little gain here, the gears are most of the triangles |
-| The edges are drawn by the rendering thread alone (feature D, done) | The CAD rendering is the slowest of the demo (§11) | Edges drawn by bands of the screen, like the faces (performance audit) |
+| The edges were drawn by the rendering thread alone (feature D) | The CAD rendering was the slowest of the demo (§11) | Done: the edges are drawn by bands of the screen with the faces (December 2026, §11) |
 | `Box` maps its texture once per face | New shapes were needed for the walls (`Slab`) | Texture repetition per face, in world units |
 
 ---
@@ -617,6 +617,20 @@ The shadows of the rim light saved about 20 ms, the reflections of the metals co
 faster than before, and looks like metal. A reflection is not free: the direction of the reflection, an `atan2` and an
 `asin` for the map, and a read in two levels of its mipmaps when it is blurred, at every pixel of a reflective surface.
 On the gears and the shafts, a small part of the image, it is cheap; on the paint, which covers much of it, it cost 20 %
-for a faint gloss, and was dropped. The CAD rendering is slower because the edges are drawn by the rendering thread
-alone: the whole rasterization then runs on one core (see §10). The technical drawing is fast: no lighting, no texture,
-no shadow.
+for a faint gloss, and was dropped. The CAD rendering was slower because the edges were drawn by the rendering thread
+alone: the whole rasterization then ran on one core. They are now drawn by bands with the faces (see below). The
+technical drawing is fast: no lighting, no texture, no shadow.
+
+### The edges by bands (December 2026)
+
+Measured with `PerfBench` (modes `gearbox`, `gearboxstill`, `gearboxcad`: the World of the demo at 1280 x 720 along
+the lap of the helicopter, median of 30 images), before and after the edges were drawn by bands of the screen:
+
+| Mode | Olivier's laptop (20 threads), before | Workspace (2 cores), before | Workspace, after |
+|---|---|---|---|
+| `gearbox` (the gears turning) | 66 to 69 ms | 254 to 274 ms | unchanged (no edges) |
+| `gearboxstill` (the shadow map kept) | 50 to 60 ms | 229 to 259 ms | unchanged (no edges) |
+| `gearboxcad` (the CAD rendering) | 175 to 185 ms | 343 to 370 ms | 245 to 249 ms |
+
+The image is the same: the checksums of `PerfBench` did not change. The CAD rendering now costs about what the
+shading alone costs; the drawing of the edges adds little.
