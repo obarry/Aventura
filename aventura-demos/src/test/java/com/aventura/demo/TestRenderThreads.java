@@ -7,6 +7,7 @@ import java.awt.image.BufferedImage;
 import org.junit.Test;
 
 import com.aventura.context.PerspectiveContext;
+import com.aventura.demo.gearbox.GearboxShowcase;
 import com.aventura.context.RenderContext;
 import com.aventura.context.RenderContext.RenderingType;
 import com.aventura.engine.RenderEngine;
@@ -30,7 +31,9 @@ import com.aventura.view.ImageView;
  * between the threads by bands of rows, so the image and the statistics must be exactly the same whatever the number
  * of threads, including with shadows, textures, faces clipped by the near plane and a resized view. The shadow maps
  * are rasterized the same way, in the screen of their light: their statistics must not change either. So are the
- * post-processes (visible lights, atmosphere), by bands of the image.
+ * post-processes (visible lights, atmosphere), by bands of the image. The geometry stage, of the main pass and of the
+ * shadow maps, is shared between the threads by batches of Elements: the tree of GearboxShowcase, deeper, with what its
+ * Elements inherit (colors, reflections) and its sharp edges, checks it too.
  */
 public class TestRenderThreads {
 
@@ -108,12 +111,48 @@ public class TestRenderThreads {
 			BufferedImage image = view.getImageView();
 			Result result = new Result();
 			result.pixels = image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
-			result.stats = engine.getRasterizerStats().toString();
+			result.stats = engine.renderStats(); // The counters of the geometry stage, and those of the rasterizer
 			for (ShadowingLight light : lighting.getShadowingLights()) {
-				result.shadowStats += light.getClass().getSimpleName() + ": " + light.getShadowMapStats() + "\n";
+				result.shadowStats += light.getClass().getSimpleName() + ": " + light.getShadowMapStats()
+						+ ", culled: " + light.getCulledShadowTriangles() + "\n";
 			}
 			return result;
 		}
+	}
+
+	/**
+	 * A view of GearboxShowcase (320 pixels wide), the gears turned between two frames, rendered in the given
+	 * rendering of its menu.
+	 */
+	private static Result renderGearbox(GearboxShowcase.Rendering rendering, int threads) {
+		System.setProperty("java.awt.headless", "true");
+		boolean stats = Tracer.stats;
+		Tracer.stats = false;
+		GearboxShowcase demo = new GearboxShowcase();
+		demo.createScene();
+		demo.getRenderContext().setRenderThreads(threads);
+		ImageView view = new ImageView(GearboxShowcase.createPerspectiveContext(320));
+		demo.setView(view);
+		demo.setRendering(rendering);
+		try {
+			demo.setGears(0, 0);
+			demo.showHelicopterAt(2f);
+			demo.renderImage();
+			demo.setGears(0.3f, 0);
+			demo.renderImage();
+		} finally {
+			demo.getRenderer().close();
+			Tracer.stats = stats;
+		}
+		BufferedImage image = view.getImageView();
+		Result result = new Result();
+		result.pixels = image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
+		result.stats = demo.getRenderer().renderStats();
+		for (ShadowingLight light : demo.getLighting().getShadowingLights()) {
+			result.shadowStats += light.getClass().getSimpleName() + ": " + light.getShadowMapStats()
+					+ ", culled: " + light.getCulledShadowTriangles() + "\n";
+		}
+		return result;
 	}
 
 	private static void assertSameAsOneThread(Scene scene) {
@@ -167,6 +206,21 @@ public class TestRenderThreads {
 	public void testAtmosphere_sameImageWhateverTheNumberOfThreads() {
 		System.out.println("***** Test RenderThreads : haze and fog, same image whatever the number of threads *****");
 		assertSameAsOneThread(new Scene().atmosphere());
+	}
+
+	@Test
+	public void testGearboxDeepTree_sameImageWhateverTheNumberOfThreads() {
+		System.out.println("***** Test RenderThreads : GearboxShowcase (deep tree of Elements, inherited surfaces, sharp edges), geometry by batches, same image whatever the number of threads *****");
+		for (GearboxShowcase.Rendering rendering : new GearboxShowcase.Rendering[] { GearboxShowcase.Rendering.SHADING, GearboxShowcase.Rendering.CAD }) {
+			Result reference = renderGearbox(rendering, 1);
+			for (int threads : new int[] { 2, 8 }) {
+				Result result = renderGearbox(rendering, threads);
+				String what = rendering + " with " + threads + " threads: ";
+				assertArrayEquals(what + "same image as with 1 thread", reference.pixels, result.pixels);
+				assertEquals(what + "same statistics as with 1 thread", reference.stats, result.stats);
+				assertEquals(what + "same shadow map statistics as with 1 thread", reference.shadowStats, result.shadowStats);
+			}
+		}
 	}
 
 	@Test

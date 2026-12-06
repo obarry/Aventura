@@ -217,11 +217,12 @@ The proposals, as they were written:
      on by default): a light that lights and casts no shadow, no map, no shadow lookup. The rim light of the gearbox,
      the fill lights of a studio, the small point lights of `StarshipInterior`. -40% of the shadow pass of the gearbox.
      Tested by `TestCastShadows`. Used by the rim light of `GearboxShowcase`: about 20 ms less per image.
-  2. **Culling of the faces in the shadow pass** (audit R9): for a closed Element, only the faces turned towards the
-     light (or away from it, which also reduces the acne): about half of the triangles. **Effort** small to medium, on
-     `perf-multithreading`.
-  3. **The geometry of the shadow maps in parallel** (audit MT5, after MT4): the fixed cost divided by the number of
-     cores. `GearboxShowcase` becomes the reference scene to measure it (audit §12.4).
+  2. **Done (December 2026), on `perf-multithreading`: culling of the faces in the shadow pass** (audit R9): for a
+     closed Element, the faces turned away from the light are left out (`ShadowingLight.setBackFaceCulling()`, on by
+     default): about half of the triangles.
+  3. **Done (December 2026), on `perf-multithreading`: the geometry of the shadow maps in parallel** (audit MT5, with
+     MT4), by batches of Elements, the same images. `GearboxShowcase` is the reference scene to measure it (audit
+     §12.4).
 
 ## 3b. Visible lights
 
@@ -558,8 +559,8 @@ on the `perf-multithreading` branch:
 
 - **P0. Measure first**: the `TempleRuins` scene in `PerfBench`, the phases for 1 and N threads.
 - **R1**: hierarchical frustum culling by `Element`, before any new threads.
-- **MT4 / MT5**: the geometry stages of the main pass and of the shadow maps in parallel, by batches of `Element`s,
-  with identical images.
+- **MT4 / MT5, done (December 2026)**: the geometry stages of the main pass and of the shadow maps in parallel, by
+  batches of `Element`s (`ElementBatches`), with identical images.
 - **D8**: version counters, first to skip `worldProject()` when nothing has moved.
 - **V2**: render while the window displays (a rendering thread, as in `SceneViewer`), in the Swing component of §10.
 - Later: **MT7** (buffers cleared by bands) if measured worth it; **D4** then **MT8** (several shadow maps at the

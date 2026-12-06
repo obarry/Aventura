@@ -531,7 +531,7 @@ the `features` branch, with the `castShadows` switch of the rim light (§11), th
 |---|---|---|
 | One specular map per Element (feature B, done) | The machined top of a painted `Slab` needs an Element of its own (`splitTop()`); the bosses have no map | A specular map per triangle, like the texture |
 | An environment far away (features A, C, done) | No reflection of the parts in each other | Out of reach of a rasterizer without more passes (a cube map rendered from each part) |
-| The shadow pass is paid at every image when the gears turn, and most of it is a fixed cost per light: all the 36,500 triangles transformed in the space of the light (sequentially), then set up for the rasterization (all of them: the shadow pass does not cull faces) | About 20 ms per light in the workspace, whatever the size of the map: the rim light costs as much as the key light (§11) | **Raised in priority** (November 30): the geometry of the shadow maps in parallel (audit MT5), the culling of the faces of closed Elements in the shadow pass (audit R9), a `castShadows` switch per light (backlog §3) |
+| The shadow pass is paid at every image when the gears turn, and most of it is a fixed cost per light: all the 36,500 triangles transformed in the space of the light (sequentially), then set up for the rasterization (all of them: the shadow pass does not cull faces) | About 20 ms per light in the workspace, whatever the size of the map: the rim light costs as much as the key light (§11) | **Raised in priority** (November 30), all three done (December): the geometry of the shadow maps in parallel (audit MT5), the culling of the faces of closed Elements in the shadow pass (audit R9), a `castShadows` switch per light (backlog §3) |
 | Every directional light cast shadows (the switch is done) | The rim light drew a map it hardly needs: about 40% of the shadow pass | `setCastShadows(false)`, used by the demo |
 | The shadow maps are drawn again whole when one Element moves | The static casing and floor are drawn again with the gears | A static and a dynamic map per light, the moving casters drawn over a copy of the static one: little gain here, the gears are most of the triangles |
 | The edges were drawn by the rendering thread alone (feature D) | The CAD rendering was the slowest of the demo (§11) | Done: the edges are drawn by bands of the screen with the faces (December 2026, §11) |
@@ -578,7 +578,7 @@ What would remove it, all in the engine, **raised in priority by this demo** (se
 |---|---|---|
 | A `castShadows` switch per light (backlog §3) | The rim light without shadows: -20 ms in the workspace, -40% of the shadow pass | Small |
 | Culling the faces of closed Elements in the shadow pass (audit R9: only the faces turned towards the light, or away from it, which also reduces the acne) | About half of the triangles of each map | Small to medium |
-| The geometry of the shadow maps in parallel (audit MT5) | The fixed cost divided by the number of cores | Medium (after MT4) |
+| The geometry of the shadow maps in parallel (audit MT5) | The fixed cost divided by the number of cores | Medium (after MT4); done, see below |
 
 On Olivier's laptop the demo should now be at about 60 ms per image (16 images per second) with the gears turning, to
 be measured with the lap times it reports; with the gears stopped, where the maps are kept, about 40 ms.
@@ -645,3 +645,10 @@ pixels and much of the haze.
 Then the shadow pass left out the faces turned away from the light (performance audit R9): half of the 36,490
 triangles of the map, `SHADOWS` from 27-31 to 22 ms on 2 cores. The images change, once, imperceptibly: 0.05 % of
 the pixels, by 5 levels of 255 at most, at the edges of the soft shadows; the checksums of the three modes are new.
+
+Then the geometry stages, of the main pass and of the shadow maps, were shared between the threads by batches of
+Elements (performance audit MT4 and MT5, DESIGN.md §8): the same images, the checksums unchanged. The tree of this demo
+suits it, a few dozen batches with 2 threads, but its largest Element, the gear of 81 teeth (7,384 triangles, a fifth
+of the scene), is the smallest piece of work a thread can be given. In the workspace, 2 threads against 1: `GEOMETRY`
+from 10.5 to 7.3 ms; with 20 threads simulated on 2 cores, `GEOMETRY` from 12-14 to 9.5-10 ms and `SHADOWS` from 28-31
+to 26-27 ms. The real measure is on Olivier's laptop.

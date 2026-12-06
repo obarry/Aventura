@@ -25,12 +25,14 @@
  */
 package com.aventura.model.light;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 
 import com.aventura.context.PerspectiveContext;
 import com.aventura.engine.BandRasterizer;
 import com.aventura.engine.DepthOnlyConsumer;
 import com.aventura.engine.DrawList;
+import com.aventura.engine.ElementBatches;
 import com.aventura.engine.ElementTransform;
 import com.aventura.engine.NearPlaneClipper;
 import com.aventura.engine.RasterizerStats;
@@ -458,9 +460,13 @@ public abstract class ShadowingLight extends Light {
 		faceX = lightVector.getX();
 		faceY = lightVector.getY();
 		faceZ = lightVector.getZ();
-		for (int i=0; i<world.getElements().size(); i++) {
-			Element e = world.getElement(i);
-			prepareShadowMapElement(e, elementTransform); // First model Matrix is the IDENTITY Matrix (to allow recursive calls)
+		if (bands != null && bands.getThreads() > 1) {
+			prepareShadowMapElements(world, viewProjection, bands);
+		} else {
+			for (int i=0; i<world.getElements().size(); i++) {
+				Element e = world.getElement(i);
+				prepareShadowMapElement(e, elementTransform); // First model Matrix is the IDENTITY Matrix (to allow recursive calls)
+			}
 		}
 
 		// Rasterization stage
@@ -533,6 +539,40 @@ public abstract class ShadowingLight extends Light {
 	// The triangles of the shadow map being generated, from the geometry stage to the rasterization stage of
 	// generateShadowMapFace() (reused from one face and one frame to the next, see DrawList)
 	private final DrawList depthList = new DrawList();
+	// The geometry stage in several threads (see prepareShadowMapElements()): the batches of Elements, the list of each
+	// batch, and the number of triangles culled by each thread
+	private final ElementBatches<Void> batches = new ElementBatches<Void>();
+	private final ArrayList<DrawList> batchLists = new ArrayList<DrawList>();
+	private long[] culledByThread = new long[0];
+
+	/**
+	 * Geometry stage of one shadow map face, shared between the threads (performance audit MT5): the tree of the
+	 * Elements is cut into batches (see ElementBatches), each prepared by a thread into its own list, with an
+	 * ElementTransform of its own; the lists are then moved into depthList in the order of the batches, which gives the
+	 * same list as in one thread. The fields of the face (faceFrustum, faceX...) are only read.
+	 */
+	private void prepareShadowMapElements(World world, ViewProjection viewProjection, BandRasterizer bands) {
+		int threads = bands.getThreads();
+		batches.cut(world.getElements(), null, threads, null);
+		while (batchLists.size() < batches.size()) batchLists.add(new DrawList());
+		ElementTransform[] transforms = new ElementTransform[threads];
+		for (int i = 0; i < threads; i++) {
+			transforms[i] = new ElementTransform(viewProjection);
+		}
+		if (culledByThread.length != threads) culledByThread = new long[threads];
+		Arrays.fill(culledByThread, 0);
+
+		bands.runEach(batches.size(), (worker, b) -> {
+			ElementBatches.Batch<Void> batch = batches.get(b);
+			culledByThread[worker] += prepareShadowMapElement(batch.element, transforms[worker], batchLists.get(b), batch.withSubElements);
+		});
+
+		for (int b = 0; b < batches.size(); b++) {
+			depthList.moveFrom(batchLists.get(b));
+		}
+		batches.clear(); // Releases the Elements
+		for (long culled : culledByThread) culledShadowTriangles += culled;
+	}
 
 	/**
 	 * Geometry stage of ONE shadow map face, for an Element and its sub-Elements recursively: transforms them
@@ -544,6 +584,18 @@ public abstract class ShadowingLight extends Light {
 	 * Element of its triangle (same rule as the main pass, see RenderEngine.prepare()).
 	 */
 	protected void prepareShadowMapElement(Element e, ElementTransform elementTransform) {
+		culledShadowTriangles += prepareShadowMapElement(e, elementTransform, depthList, true);
+	}
+
+	/**
+	 * Same as prepareShadowMapElement(Element, ElementTransform), into the given list, with the sub-Elements or not (a
+	 * batch, see prepareShadowMapElements()).
+	 *
+	 * @return the number of triangles left out as turned away from the light (see setBackFaceCulling())
+	 */
+	private long prepareShadowMapElement(Element e, ElementTransform elementTransform, DrawList list, boolean withSubElements) {
+
+		long culled = 0;
 
 		// Single call replaces the legacy setModel()+calculateMVPMatrix() pair -- withNormals=false
 		// since shadow map generation never needs normals (matches the legacy behavior, which
@@ -562,19 +614,20 @@ public abstract class ShadowingLight extends Light {
 			// Scissor test: only shadow-map triangles at least partially in the View Frustum
 			if (t.isInViewFrustum()) {
 				if (light != null && facesAwayFromLight(t, light)) {
-					culledShadowTriangles++;
+					culled++;
 				} else {
-					depthList.next(DrawList.Kind.DEPTH, t);
+					list.next(DrawList.Kind.DEPTH, t);
 				}
 			}
 		}
 
 		// Do a recursive call for SubElements
-		if (!e.isLeaf()) {
+		if (withSubElements && !e.isLeaf()) {
 			for (int i=0; i<e.getSubElements().size(); i++) {
-				prepareShadowMapElement(e.getSubElements().get(i), elementTransform);
+				culled += prepareShadowMapElement(e.getSubElements().get(i), elementTransform, list, true);
 			}
 		}
+		return culled;
 	}
 
 	/**
