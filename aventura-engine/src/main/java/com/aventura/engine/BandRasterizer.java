@@ -69,7 +69,9 @@ import com.aventura.model.world.triangle.Triangle;
  *
  * Each thread has its own Worker: its own TriangleRasterizer (with its Fragment), and its own counters. The objects
  * read by all the threads (the DrawList, the triangles, the lights, the materials, the shadow maps) are only read
- * during the rasterization: they were prepared by the rendering thread before rasterize() is called.
+ * during the rasterization: they were prepared before rasterize() is called.
+ *
+ * The same threads also run the geometry stage, by batches of Elements (runEach(), see ElementBatches).
  *
  * @author Olivier BARRY
  * @since November 2026
@@ -251,6 +253,38 @@ public class BandRasterizer {
 				row.accept(r);
 			}
 		});
+	}
+
+	/**
+	 * A task done for each index of a set, by the thread of the given worker (see runEach()).
+	 */
+	public interface IndexTask {
+		/**
+		 * Does the work of one index. Called by several threads at the same time, for different indices; worker (from
+		 * 0 to getThreads() - 1) tells which thread it is, so that each thread can use its own objects.
+		 */
+		void run(int worker, int index);
+	}
+
+	/**
+	 * Runs a task for each index from 0 to count (exclusive), shared by the threads: each thread takes the next free
+	 * index, until none is left. Returns when all are done. The geometry stage uses it for its batches of Elements
+	 * (RenderEngine.prepareWorld(), ShadowingLight.generateShadowMap()).
+	 */
+	public void runEach(int count, IndexTask task) {
+		AtomicInteger next = new AtomicInteger();
+		List<Callable<Void>> tasks = new ArrayList<Callable<Void>>();
+		for (int i = 0; i < workers.size(); i++) {
+			int worker = i;
+			tasks.add(() -> {
+				int index;
+				while ((index = next.getAndIncrement()) < count) {
+					task.run(worker, index);
+				}
+				return null;
+			});
+		}
+		invokeAll(tasks);
 	}
 
 	private void runBands(int first, int end, BandTask task) {

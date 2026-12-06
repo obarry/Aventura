@@ -1049,8 +1049,8 @@ thread*, and returns when the image is complete. Inside, the stages that weigh t
 
 | Thread | Created by | What it does |
 |---|---|---|
-| Rendering thread (the caller of `render()`) | The application | Geometry stage (transforms, frustum and back-face culling, `DrawList`), geometry of the shadow maps, building of the mipmaps, front-to-back sort, lines and overlays (edges, normals, axes, light vectors), swap of the buffers, notification of the view |
-| `aventura-raster-1` … `aventura-raster-N` | `RenderEngine`, at the first frame with more than one thread (`BandRasterizer`) | Rasterization of the faces of the main pass and of the shadow maps, post-processes (haze and fogs, visible lights), by bands of rows |
+| Rendering thread (the caller of `render()`) | The application | Cutting the tree of the Elements into batches and joining their draw lists, binning the faces by band, front-to-back sort, lines drawn through `Graphics2D` (the `LINE` rendering, normals, axes, light vectors), swap of the buffers, notification of the view; with one thread, all the rest |
+| `aventura-raster-1` … `aventura-raster-N` | `RenderEngine`, at the first frame with more than one thread (`BandRasterizer`) | Geometry stage of the main pass and of the shadow maps (transforms, frustum and back-face culling, building of the mipmaps), by batches of Elements; rasterization of the faces (and of the depth-tested edges) of the main pass and of the shadow maps, post-processes (haze and fogs, visible lights), by bands of rows |
 | GUI thread (e.g. the Swing EDT) | The toolkit | Displays the front buffer, never touches the engine (see [Integration into a Swing application](#integration-into-a-swing-application)) |
 
 ```mermaid
@@ -1058,15 +1058,19 @@ sequenceDiagram
     participant App as Rendering thread
     participant BR as BandRasterizer
     participant W as Raster threads (N)
-    App->>App: geometry stage → DrawList (+ mipmaps, sort)
     opt shadows
         loop each shadowing light / face
-            App->>App: geometry in the space of the light → DrawList
+            App->>BR: runEach(batches): geometry in the space of the light
+            BR->>W: invokeAll
+            W-->>App: one DrawList per batch, joined in their order
             App->>BR: rasterize(map)
             BR->>W: invokeAll(workers)
             W-->>BR: all the bands of the map are drawn
         end
     end
+    App->>BR: runEach(batches): geometry stage (+ mipmaps)
+    BR->>W: invokeAll
+    W-->>App: one DrawList per batch, joined in their order (+ sort)
     App->>BR: rasterize(main DrawList)
     BR->>W: invokeAll(workers)
     Note over W: each thread takes a free band,<br/>draws ALL the faces in it, takes the next one
@@ -1121,6 +1125,20 @@ appended to the bins of the bands it may cross, in the order of the list. A band
 A face cut by the near plane has no meaningful projection: it goes into every bin. The image does not change (the
 order in each band is kept, the checksums of `PerfBench` are the same); with 20 threads simulated on 2 cores, the
 shadow pass of the gearbox went from 96 to about 31 ms and the main pass from 263 to about 195.
+
+**The geometry by batches (December 2026).** The geometry stage cannot be cut by bands: a triangle is not yet on the
+screen, it is being put there. It is cut by **Elements** instead, which share nothing they write: the geometry of an
+Element writes only into the Element (the projected positions of its vertices, the flags of its triangles), and a
+vertex belongs to a single Element (the rule of `prepare()`). `ElementBatches` cuts the tree into **batches**: a
+sub-tree of at most a given number of triangles, or else an Element alone followed by the batches of its
+sub-Elements, each batch with what it inherits from its parents (the color, the emission, the reflection...). The
+size aims at 4 batches per thread, never below 256 triangles. The threads take the free batches one by one
+(`BandRasterizer.runEach()`, the same pool); each thread has its own `GeometryStage` (its `ElementTransform`, the edge
+topology of its current Element, its counters), each batch its own `DrawList`. The rendering thread then moves the
+lists into the list of the frame **in the order of the batches**, which is the order of one thread: same list, same
+sort, same image, same statistics (`TestRenderThreads`, `TestElementBatches`). The shadow maps do the same in
+`ShadowingLight` (`prepareShadowMapElements()`). The limit: an Element is not cut, so the largest one is the smallest
+piece of work (a gear of 7,384 of the 36,500 triangles in `GearboxShowcase`).
 
 **The tools of the JDK, and why these ones.**
 

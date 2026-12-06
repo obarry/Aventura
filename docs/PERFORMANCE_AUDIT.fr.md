@@ -1259,8 +1259,8 @@ les checksums de `PerfBench` (images identiques), et mesurée avec P0 :
 | Id | Proposition | État au 26 novembre |
 |---|---|---|
 | P0 | Mesurer la partie séquentielle sur `TempleRuins` | À faire |
-| MT4 | Étape géométrie de la passe principale en parallèle, par lots d'`Element`s | À faire |
-| MT5 | Étape géométrie des shadow maps en parallèle | À faire (après MT4) |
+| MT4 | Étape géométrie de la passe principale en parallèle, par lots d'`Element`s | **Fait** (décembre 2026, voir §12.4) |
+| MT5 | Étape géométrie des shadow maps en parallèle | **Fait** (décembre 2026, voir §12.4) |
 | MT6 | `worldProject()` en parallèle | Inutile si D8 est fait |
 | MT7 | Effacement des buffers par bandes | À faire si P0 montre un enjeu |
 | MT8 | Plusieurs shadow maps en même temps | À faire après D4 |
@@ -1335,3 +1335,22 @@ threads, 80 fois les 36 500 faces de la boîte de vitesses par passe. Les faces 
 avant le départ des threads (`BandRasterizer.bin()`, voir DESIGN.md §8) : les mêmes images (les sommes de contrôle de
 tous les modes de `PerfBench` inchangées) ; avec 20 threads simulés sur 2 cœurs, `SHADOWS` passe de 96 à environ 31 ms
 et `MAIN_PASS` de 263 à environ 195 sur `gearbox` ; avec 2 threads, quelques ms sur chaque passe.
+
+**Mise à jour (6 décembre 2026) : MT4 et MT5.** Les étapes géométrie de la passe principale et des shadow maps sont
+partagées entre les threads, par lots d'`Element`s, comme proposé au §12.2 (voir DESIGN.md §8, The geometry by
+batches). `ElementBatches` découpe l'arbre : un sous-arbre d'au plus N triangles, sinon un Element seul suivi de ses
+sous-Elements, chaque lot avec ce qu'il hérite (couleur, émission, carte spéculaire, réflexion) ; N vise 4 lots par
+thread, jamais moins de 256 triangles. Les threads du `BandRasterizer` prennent les lots libres un par un
+(`runEach()`, pas de second pool), chacun avec son propre `GeometryStage` (une nouvelle classe interne de
+`RenderEngine` qui regroupe tout l'état qui change pendant la préparation des Elements : l'`ElementTransform`, la
+topologie des arêtes de l'Element courant, les compteurs), chaque lot dans sa propre `DrawList` ; les listes sont
+ensuite déplacées, pas copiées, dans la liste de l'image, dans l'ordre des lots. `ShadowingLight` fait de même pour
+chaque face de ses maps, les champs de la face seulement lus et les faces éliminées comptées par thread. Optimisation
+pure : les sommes de contrôle de tous les modes de `PerfBench` sont inchangées, avec 1, 2, 3 et 20 threads ;
+`TestRenderThreads` vérifie maintenant aussi GearboxShowcase (son arbre profond, ses surfaces héritées, ses arêtes
+vives), avec les statistiques de l'étape géométrie. Dans l'espace de travail (2 cœurs, même JVM, 2 threads contre 1,
+engrenages en rotation) : `GEOMETRY` passe de 10,5 à 7,3 ms (médiane) ; avec 20 threads simulés, `GEOMETRY` de 12-14 à
+9,5-10 ms et `SHADOWS` de 28-31 à 26-27 ms. Le gain reste à mesurer sur plus de cœurs. La limite : un Element n'est
+pas découpé, donc le plus grand est le plus petit travail possible (un engrenage de 7 384 des 36 500 triangles de la
+boîte de vitesses, 20 %) ; la jonction des listes reste dans le thread de rendu (environ 1 ms dans l'espace de
+travail).

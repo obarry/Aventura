@@ -173,6 +173,29 @@ public class DrawList {
 	}
 
 	/**
+	 * Moves the commands of another list to the end of this one, in their order, and empties the other list (the
+	 * geometry stage in several threads, see RenderEngine.prepareWorld()). The commands are not copied: the two lists
+	 * exchange them, the other list getting the free commands of this one in return, to be recycled.
+	 */
+	public void moveFrom(DrawList other) {
+		for (int i = 0; i < other.size; i++) {
+			Command command = other.commands.get(i);
+			if (size == commands.size()) {
+				commands.add(command);
+				other.commands.set(i, new Command());
+			} else {
+				other.commands.set(i, commands.set(size, command)); // The free command of this list goes to the other
+			}
+			size++;
+		}
+		lineCommands += other.lineCommands;
+		graphicsCommands += other.graphicsCommands;
+		other.size = 0;
+		other.lineCommands = 0;
+		other.graphicsCommands = 0;
+	}
+
+	/**
 	 * Empties the list. The commands are kept for the next frame, but their references are released, so that the
 	 * list does not keep the objects of a former frame alive.
 	 */

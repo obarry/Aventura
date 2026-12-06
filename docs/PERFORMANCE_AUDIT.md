@@ -1228,8 +1228,8 @@ checksums of `PerfBench` (identical images), and measured with P0:
 | Id | Proposal | State as of November 26 |
 |---|---|---|
 | P0 | Measure the sequential part on `TempleRuins` | To do |
-| MT4 | Geometry stage of the main pass in parallel, by batches of `Element`s | To do |
-| MT5 | Geometry stage of the shadow maps in parallel | To do (after MT4) |
+| MT4 | Geometry stage of the main pass in parallel, by batches of `Element`s | **Done** (December 2026, see §12.4) |
+| MT5 | Geometry stage of the shadow maps in parallel | **Done** (December 2026, see §12.4) |
 | MT6 | `worldProject()` in parallel | Not needed if D8 is done |
 | MT7 | Clearing of the buffers by bands | To do if P0 shows a stake |
 | MT8 | Several shadow maps at the same time | To do after D4 |
@@ -1300,3 +1300,20 @@ face of the list, 80 bands with 20 threads, 80 times the 36,500 faces of the gea
 **binned** by band before the threads start (`BandRasterizer.bin()`, see DESIGN.md §8): the same images (the
 checksums of all the modes of `PerfBench` unchanged); with 20 threads simulated on 2 cores, `SHADOWS` from 96 to
 about 31 ms and `MAIN_PASS` from 263 to about 195 on `gearbox`; with 2 threads, a few ms on each pass.
+
+**Update (December 6, 2026): MT4 and MT5.** The geometry stages of the main pass and of the shadow maps are shared
+between the threads, by batches of `Element`s, as proposed in §12.2 (see DESIGN.md §8, The geometry by batches).
+`ElementBatches` cuts the tree: a sub-tree of at most N triangles, or else an Element alone followed by its
+sub-Elements, each batch with what it inherits (color, emission, specular map, reflection); N aims at 4 batches per
+thread, never below 256 triangles. The threads of the `BandRasterizer` take the free batches one by one (`runEach()`,
+no second pool), each with its own `GeometryStage` (a new inner class of `RenderEngine` holding all the state that
+changes while Elements are prepared: the `ElementTransform`, the edge topology of the current Element, the counters),
+each batch into its own `DrawList`; the lists are then moved, not copied, into the list of the frame in the order of
+the batches. `ShadowingLight` does the same for each face of its maps, the fields of the face only read and the culled
+faces counted per thread. Pure optimization: the checksums of all the modes of `PerfBench` are unchanged, with 1, 2, 3
+and 20 threads; `TestRenderThreads` checks the GearboxShowcase too now (its deep tree, its inherited surfaces, its
+sharp edges), with the statistics of the geometry stage. In the workspace (2 cores, same JVM, 2 threads against 1,
+gears turning): `GEOMETRY` from 10.5 to 7.3 ms (median); with 20 threads simulated, `GEOMETRY` from 12-14 to 9.5-10 ms
+and `SHADOWS` from 28-31 to 26-27 ms. The gain must be measured on more cores. The limit: an Element is not cut, so
+the largest one is the smallest piece of work (a gear of 7,384 of the 36,500 triangles of the gearbox, 20 %); the join
+of the lists stays in the rendering thread (about 1 ms in the workspace).
