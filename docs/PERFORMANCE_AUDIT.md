@@ -756,6 +756,16 @@ then use 60 to 90% of the CPU instead of 8%.
 Each step is validated with: identical image (checksum), then measured gain. If a step brings no measurable gain, it
 is not kept.
 
+**Two guarantees, not to be confused (December 2026).** *Determinism*: one version of the engine, on one computer,
+gives always the same image, whatever the number of threads (`TestRenderThreads`, the checksums of `PerfBench` run
+again). It is absolute: it makes every bug reproducible, and debuggable with `setRenderThreads(1)`. *Identity with the
+previous version*: after a change, the images are identical to the bit. It holds for every pure optimization; a
+change of the algorithm may break it on purpose, as every new feature of the rendering did. Such a change then goes
+in a commit of its own, never mixed with an optimization that must change nothing, with the old and the new checksums,
+the number of the pixels that differ and where; its new images become the reference for the next steps. (The checksums
+also differ from one computer to another: the mathematical functions of the JDK may round differently according to
+the processor. They are compared on one computer.)
+
 ---
 
 ## 9. What not to do
@@ -1032,7 +1042,7 @@ Later, the effect can be parallelized by bands without any precaution (§6).
 | R5 | Front-to-back order | **Done**: faces of the `DrawList` sorted by the depth of their nearest vertex before the rasterization (`RenderEngine.sortFrontToBack()`, unless the list contains edges). On UrbanScape, lit pixels −42 to −53% (the hidden pixels are rejected by the Z-buffer before the lighting); on 2 cores, main pass −30% without shadows, −40 to −45% with PCF and spot lights. Images unchanged (same checksums) |
 | R1, R3, R6, R7 | Upstream culling | To do |
 | R2 | Outcodes and near-plane clipping | **Done**: clipping, N5 fast path (phase 1, step 7), rejection test by outcodes (October 2026) |
-| R9 | Shadow pass | **Shadow map kept done** (November, `perf-multithreading` branch): `ShadowingLight.setStaticShadowCasters(true)`, the map of each face is reused if the View·Projection of the light, the size and the maximum depth are the same as at the previous generation, otherwise it is drawn again; `invalidateShadowMap()` when the objects move. Images identical to the pixel (`TestStaticShadowCasters`, `PerfBench kept`: same checksum as `pcf`); on 2 cores, shadow phase 28 → 0.3 ms on UrbanScape. Enabled in `TempleRuins`. Culling in the space of the light and the D8 version counters remain. **N4.1 done** (phase 1, step 7): shadow buffers reused from one frame to the next; allocations −20 to −40%, time unchanged (allocating a new array or filling it cost the same) |
+| R9 | Shadow pass | **Shadow map kept done** (November, `perf-multithreading` branch): `ShadowingLight.setStaticShadowCasters(true)`, the map of each face is reused if the View·Projection of the light, the size and the maximum depth are the same as at the previous generation, otherwise it is drawn again; `invalidateShadowMap()` when the objects move. Images identical to the pixel (`TestStaticShadowCasters`, `PerfBench kept`: same checksum as `pcf`); on 2 cores, shadow phase 28 → 0.3 ms on UrbanScape. Enabled in `TempleRuins`. Culling in the space of the light and the D8 version counters remain. **N4.1 done** (phase 1, step 7): shadow buffers reused from one frame to the next; allocations −20 to −40%, time unchanged (allocating a new array or filling it cost the same). **Back-face culling done** (December 2026): the faces of the closed Elements turned away from the light are left out of the maps (`ShadowingLight.setBackFaceCulling()`, on by default; geometric normal of the triangle turned to the side of its vertex normals, tested in the coordinates of the model). Half of the triangles of the gearbox (18,075 of 36,490); `SHADOWS` from 27-31 to 22 ms on 2 cores. Not identical to the bit: at most 0.05 % of the pixels differ, by 5 levels of 255 at most, all a little lighter, at the edges of the soft shadows (texels of the silhouettes); the checksums of the gearbox modes change once, those of UrbanScape do not (`TestShadowBackFaceCulling`) |
 | R10 | Early exit from the lighting | **Done** with N2 (phase 1, step 6) |
 | §6 | Multithreading | **Done**: see D9, MT1, MT2, MT3 (v3-0-0). The shadow maps of several lights and the faces of the cube map in parallel remain (after D4) |
 | §7 | Timing per phase, `PerfBench` in the repository | **Done** (phase 0): `FrameTimer` and `PerfBench`, with the options `-frames`, `-warmup`, `-threads` and the modes `sunglow` and `atmosphere` |
@@ -1258,7 +1268,7 @@ of them. With two lights, `SHADOWS` is two thirds sequential.
 | Id | Proposal | Gain on `GearboxShowcase` | Effort | Where |
 |---|---|---|---|---|
 | N8 (new) | **A `castShadows` switch per light** (BACKLOG §3): a light that lights but casts no shadow, no map, no lookup | The rim light: -20 ms, -40% of `SHADOWS` | S | `features`, with the materials of the demo |
-| R9 | **Culling of the faces in the shadow pass**: for a closed Element, only the faces turned towards the light (or away from it, which also reduces the acne) | About half of the triangles of each map, for the setup and the rasterization | S to M | `perf-multithreading` |
+| R9 | **Culling of the faces in the shadow pass**: for a closed Element, only the faces turned towards the light (or away from it, which also reduces the acne) | About half of the triangles of each map, for the setup and the rasterization | S to M | `perf-multithreading`: **done** (December 2026), see R9 above |
 | MT5 | **Geometry stage of the shadow maps in parallel** (§12.2): its condition ("P0 shows the geometry of `SHADOWS` above ≈ 10% of the frame") is **met** by this scene: about 40 ms of the 50 ms of `SHADOWS` in the workspace | The fixed cost divided by the number of cores | M (after MT4) | `perf-multithreading` |
 
 `GearboxShowcase` joins `TempleRuins` as a reference scene of P0: `TempleRuins` for the geometry of the main pass,

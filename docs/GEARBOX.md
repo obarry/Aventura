@@ -641,3 +641,7 @@ cores, `gearbox` from 403 to 274 ms per image (the shadow pass from 96 to 32 ms)
 Olivier's laptop, both steps together: `gearbox` from 67 to 58 ms (-14 %), and the CAD rendering from 177 to 50 ms, now
 faster than the shading: the floor around the stage is taken out in the CAD rendering (§6), and with it many textured
 pixels and much of the haze.
+
+Then the shadow pass left out the faces turned away from the light (performance audit R9): half of the 36,490
+triangles of the map, `SHADOWS` from 27-31 to 22 ms on 2 cores. The images change, once, imperceptibly: 0.05 % of
+the pixels, by 5 levels of 255 at most, at the edges of the soft shadows; the checksums of the three modes are new.

@@ -773,6 +773,17 @@ parallèle. En pratique, la bande passante mémoire, l'hyperthreading et le dés
 Chaque étape se valide avec : image identique (somme de contrôle), puis gain mesuré. Si une étape n'apporte pas de
 gain mesurable, on ne la garde pas.
 
+**Deux garanties à ne pas confondre (décembre 2026).** *Le déterminisme* : une même version du moteur, sur un même
+ordinateur, donne toujours la même image, quel que soit le nombre de threads (`TestRenderThreads`, les sommes de
+contrôle de `PerfBench` relancé). Il est absolu : il rend tout bug reproductible, et débogable avec
+`setRenderThreads(1)`. *L'identité avec la version précédente* : après une modification, les images sont identiques au
+bit près. Elle vaut pour toute optimisation pure ; un changement d'algorithme peut la rompre volontairement, comme
+chaque nouvelle fonctionnalité du rendu l'a fait. Un tel changement va alors dans un commit à part, jamais mêlé à une
+optimisation qui ne doit rien changer, avec les anciennes et les nouvelles sommes de contrôle, le nombre de pixels qui
+diffèrent et où ; ses nouvelles images deviennent la référence des étapes suivantes. (Les sommes de contrôle diffèrent
+aussi d'un ordinateur à l'autre : les fonctions mathématiques du JDK peuvent arrondir différemment selon le processeur.
+On les compare sur un même ordinateur.)
+
 ---
 
 ## 9. Ce qu'il vaut mieux ne pas faire
@@ -1057,7 +1068,7 @@ Plus tard, l'effet se parallélise par bandes sans aucune précaution (§6).
 | R5 | Tri avant → arrière | **Fait** : faces de la `DrawList` triées par la profondeur de leur sommet le plus proche avant la rasterisation (`RenderEngine.sortFrontToBack()`, sauf si la liste contient des arêtes). Sur UrbanScape, pixels éclairés −42 à −53 % (les pixels cachés sont rejetés par le Z-buffer avant l'éclairage) ; sur 2 cœurs, passe principale −30 % sans ombres, −40 à −45 % en PCF et spot. Images inchangées (mêmes checksums) |
 | R1, R3, R6, R7 | Élimination en amont | À faire |
 | R2 | Outcodes et clipping du plan proche | **Fait** : clipping, chemin rapide N5 (phase 1, étape 7), test de rejet par outcodes (octobre 2026) |
-| R9 | Passe d'ombre | **Shadow map conservée fait** (novembre, branche `perf-multithreading`) : `ShadowingLight.setStaticShadowCasters(true)`, la carte de chaque face est reprise si la View·Projection de la lumière, la taille et la profondeur max sont identiques à celles de la génération précédente, sinon redessinée ; `invalidateShadowMap()` quand les objets bougent. Images identiques au pixel près (`TestStaticShadowCasters`, `PerfBench kept` : même checksum que `pcf`) ; sur 2 cœurs, phase des ombres 28 → 0,3 ms sur UrbanScape. Activé dans `TempleRuins`. Reste l'élimination dans l'espace de la lumière et les compteurs de version D8. **N4.1 fait** (phase 1, étape 7) : buffers d'ombre réutilisés d'une image à l'autre ; allocations −20 à −40 %, temps inchangé (allouer un tableau neuf ou le remplir coûtent autant) |
+| R9 | Passe d'ombre | **Shadow map conservée fait** (novembre, branche `perf-multithreading`) : `ShadowingLight.setStaticShadowCasters(true)`, la carte de chaque face est reprise si la View·Projection de la lumière, la taille et la profondeur max sont identiques à celles de la génération précédente, sinon redessinée ; `invalidateShadowMap()` quand les objets bougent. Images identiques au pixel près (`TestStaticShadowCasters`, `PerfBench kept` : même checksum que `pcf`) ; sur 2 cœurs, phase des ombres 28 → 0,3 ms sur UrbanScape. Activé dans `TempleRuins`. Reste l'élimination dans l'espace de la lumière et les compteurs de version D8. **N4.1 fait** (phase 1, étape 7) : buffers d'ombre réutilisés d'une image à l'autre ; allocations −20 à −40 %, temps inchangé (allouer un tableau neuf ou le remplir coûtent autant). **Élimination des faces de dos faite** (décembre 2026) : les faces des Elements fermés tournées à l'opposé de la lumière ne sont plus dessinées dans les cartes (`ShadowingLight.setBackFaceCulling()`, activé par défaut ; normale géométrique du triangle tournée du côté de ses normales de sommets, testée dans les coordonnées du modèle). La moitié des triangles de la boîte de vitesses (18 075 sur 36 490) ; `SHADOWS` de 27-31 à 22 ms sur 2 cœurs. Pas identique au bit près : au plus 0,05 % des pixels diffèrent, de 5 niveaux sur 255 au plus, tous un peu plus clairs, au bord des ombres douces (texels des silhouettes) ; les sommes de contrôle des modes de la boîte de vitesses changent une fois, celles d'UrbanScape non (`TestShadowBackFaceCulling`) |
 | R10 | Sortie anticipée de l'éclairage | **Fait** avec N2 (phase 1, étape 6) |
 | §6 | Multithreading | **Fait** : voir D9, MT1, MT2, MT3 (v3-0-0). Restent les shadow maps de plusieurs lumières et des faces de la cube map en parallèle (après D4) |
 | §7 | Chronométrage par phase, `PerfBench` dans le dépôt | **Fait** (phase 0) : `FrameTimer` et `PerfBench`, avec les options `-frames`, `-warmup`, `-threads` et les modes `sunglow` et `atmosphere` |
@@ -1290,7 +1301,7 @@ aux deux tiers séquentiel.
 | Id | Proposition | Gain sur `GearboxShowcase` | Effort | Où |
 |---|---|---|---|---|
 | N8 (nouveau) | **Un interrupteur `castShadows` par lumière** (BACKLOG §3) : une lumière qui éclaire sans porter d'ombre, sans map, sans lecture | Le contre-jour : -20 ms, -40 % de `SHADOWS` | S | `features`, avec les matériaux de la démo |
-| R9 | **Élimination des faces dans la passe d'ombre** : pour un Element fermé, seulement les faces tournées vers la lumière (ou à l'opposé, ce qui réduit aussi l'acné) | Environ la moitié des triangles de chaque map, pour la préparation et la rastérisation | S à M | `perf-multithreading` |
+| R9 | **Élimination des faces dans la passe d'ombre** : pour un Element fermé, seulement les faces tournées vers la lumière (ou à l'opposé, ce qui réduit aussi l'acné) | Environ la moitié des triangles de chaque map, pour la préparation et la rastérisation | S à M | `perf-multithreading` : **fait** (décembre 2026), voir R9 ci-dessus |
 | MT5 | **Étape géométrie des shadow maps en parallèle** (§12.2) : sa condition (« P0 montre la géométrie de `SHADOWS` au-dessus d'environ 10 % de l'image ») est **remplie** par cette scène : environ 40 ms des 50 ms de `SHADOWS` dans l'espace de travail | Le coût fixe divisé par le nombre de cœurs | M (après MT4) | `perf-multithreading` |
 
 `GearboxShowcase` rejoint `TempleRuins` comme scène de référence de P0 : `TempleRuins` pour la géométrie de la passe
