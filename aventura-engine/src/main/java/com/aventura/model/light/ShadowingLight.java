@@ -37,6 +37,7 @@ import com.aventura.engine.RasterizerStats;
 import com.aventura.engine.TriangleRasterizer;
 import com.aventura.engine.ViewProjection;
 import com.aventura.engine.ZBuffer;
+import com.aventura.math.vector.Matrix3;
 import com.aventura.math.vector.Matrix4;
 import com.aventura.math.vector.Vector3;
 import com.aventura.math.vector.Vector4;
@@ -136,6 +137,14 @@ public abstract class ShadowingLight extends Light {
 	// Number of shadow map faces drawn and kept since this light was created (diagnostics and tests)
 	private long drawnShadowMapFaces = 0;
 	private long keptShadowMapFaces = 0;
+
+	// The faces of the closed Elements turned away from the light are not drawn into the map (see setBackFaceCulling())
+	private boolean backFaceCulling = true;
+	private long culledShadowTriangles = 0;
+	// Set by generateShadowMapFace() for the geometry of the face (see prepareShadowMapElement()): the light camera of
+	// the face, its direction of propagation (ORTHOGRAPHIC) or its eye (FRUSTUM), in world coordinates
+	private boolean faceFrustum;
+	private float faceX, faceY, faceZ;
 
 	// Anti-acne depth bias, expressed as a WORLD-space distance (a physically meaningful depth
 	// tolerance, independent of how tight or loose this light's box happens to be) rather than a
@@ -442,7 +451,13 @@ public abstract class ShadowingLight extends Light {
 		// Only writes the depth of its pixel: one consumer can be shared by all the threads
 		DepthOnlyConsumer consumer = new DepthOnlyConsumer(shadowZBuffer);
 
-		// Geometry stage: for each element of the world, list the triangles to rasterize
+		// Geometry stage: for each element of the world, list the triangles to rasterize. The faces turned away from the
+		// light are told by the direction the light propagates in (ORTHOGRAPHIC) or by the position of the light (FRUSTUM)
+		faceFrustum = frustum;
+		Vector4 lightVector = frustum ? camera.getEye() : camera.getForward();
+		faceX = lightVector.getX();
+		faceY = lightVector.getY();
+		faceZ = lightVector.getZ();
 		for (int i=0; i<world.getElements().size(); i++) {
 			Element e = world.getElement(i);
 			prepareShadowMapElement(e, elementTransform); // First model Matrix is the IDENTITY Matrix (to allow recursive calls)
@@ -538,12 +553,19 @@ public abstract class ShadowingLight extends Light {
 		// Calculate projection for all vertices of this Element
 		elementTransform.transformElement(e, false); // Calculate prj_pos of each vertex of this Element
 
+		// The light in the coordinates of the Element, to tell its faces turned away from it (see facesAwayFromLight())
+		float[] light = backFaceCulling && e.isClosed() ? lightInModel(e.getTransformation()) : null;
+
 		// List each Triangle to rasterize
 		for (int j=0; j<e.getTriangles().size(); j++) {
 			Triangle t = e.getTriangle(j);
 			// Scissor test: only shadow-map triangles at least partially in the View Frustum
 			if (t.isInViewFrustum()) {
-				depthList.next(DrawList.Kind.DEPTH, t);
+				if (light != null && facesAwayFromLight(t, light)) {
+					culledShadowTriangles++;
+				} else {
+					depthList.next(DrawList.Kind.DEPTH, t);
+				}
 			}
 		}
 
@@ -553,6 +575,69 @@ public abstract class ShadowingLight extends Light {
 				prepareShadowMapElement(e.getSubElements().get(i), elementTransform);
 			}
 		}
+	}
+
+	/**
+	 * The light of the current face (faceX, faceY, faceZ) in the coordinates of an Element whose Model matrix is given:
+	 * its direction of propagation for an ORTHOGRAPHIC light, its position for a FRUSTUM one, plus a flag (1 for a
+	 * position) in the 4th cell. Testing the faces in the coordinates of the Element needs no normal to transform: a
+	 * normal n of the model becomes M^-T n in the world, and (M^-T n) . d = n . (M^-1 d). The inverse of the 3x3 part of
+	 * M is cofactors^T / det; the translation of M only applies to a position.
+	 *
+	 * @return the light in the coordinates of the model, or null if M has no inverse (a flattening: no culling)
+	 */
+	private float[] lightInModel(Matrix4 model) {
+		Matrix3 m3 = model.getMatrix3();
+		float det = m3.determinant();
+		if (det == 0) return null;
+		Matrix3 inverse = m3.cofactors().transpose().times(1 / det);
+		Vector3 v = faceFrustum
+				? new Vector3(faceX - model.get(0, 3), faceY - model.get(1, 3), faceZ - model.get(2, 3)) // The light, from the origin of the model
+				: new Vector3(faceX, faceY, faceZ);
+		Vector3 m = inverse.times(v);
+		return new float[] { m.getX(), m.getY(), m.getZ(), faceFrustum ? 1 : 0 };
+	}
+
+	/**
+	 * Is this face of a closed Element turned away from the light? Then a face of the same Element that faces the light
+	 * is in front of it, nearer to the light, and the map keeps that one's depth anyway: it can be left out (performance
+	 * audit R9), the map does not change. The test is geometric: the normal of the plane of the triangle (the cross
+	 * product of two edges), turned to the side of its vertex normals, as the main pass does for its edges (the winding
+	 * of the triangles is not reliable in this engine: a Sphere is wound inwards). A face with a normal at triangle level
+	 * uses that normal. A face seen exactly edge on is kept.
+	 *
+	 * @param light the light in the coordinates of the model, see lightInModel()
+	 */
+	private static boolean facesAwayFromLight(Triangle t, float[] light) {
+		Vector4 p1 = t.getV1().getPos(), p2 = t.getV2().getPos(), p3 = t.getV3().getPos();
+		float nx, ny, nz;
+		if (t.isTriangleNormal() && t.getNormal() != null) {
+			nx = t.getNormal().getX();
+			ny = t.getNormal().getY();
+			nz = t.getNormal().getZ();
+		} else {
+			float ax = p2.getX() - p1.getX(), ay = p2.getY() - p1.getY(), az = p2.getZ() - p1.getZ();
+			float bx = p3.getX() - p1.getX(), by = p3.getY() - p1.getY(), bz = p3.getZ() - p1.getZ();
+			nx = ay * bz - az * by;
+			ny = az * bx - ax * bz;
+			nz = ax * by - ay * bx;
+			Vector3 n1 = t.getV1().getNormal(), n2 = t.getV2().getNormal(), n3 = t.getV3().getNormal();
+			if (n1 == null || n2 == null || n3 == null) return false; // No side to turn it to: kept
+			float side = nx * (n1.getX() + n2.getX() + n3.getX()) + ny * (n1.getY() + n2.getY() + n3.getY()) + nz * (n1.getZ() + n2.getZ() + n3.getZ());
+			if (side < 0) {
+				nx = -nx;
+				ny = -ny;
+				nz = -nz;
+			}
+		}
+		// The direction from the light to the face: the propagation of the light, or the face seen from the light
+		float dx = light[0], dy = light[1], dz = light[2];
+		if (light[3] != 0) {
+			dx = p1.getX() - light[0];
+			dy = p1.getY() - light[1];
+			dz = p1.getZ() - light[2];
+		}
+		return nx * dx + ny * dy + nz * dz > 0;
 	}
 
 	/**
@@ -849,6 +934,31 @@ public abstract class ShadowingLight extends Light {
 		return castShadows;
 	}
 
+	/**
+	 * Leaves out of the shadow maps the faces of the closed Elements (Element.isClosed()) that are turned away from the
+	 * light (performance audit R9). On by default. A closed Element hides its back faces from the light behind its front
+	 * faces, which the map keeps anyway, so the map does not change; about half of the faces are not rasterized. An
+	 * Element declared closed that is not (a hole, an open side) would lose the shadow of its inside: switch it off to
+	 * compare, or declare the Element open.
+	 *
+	 * @param backFaceCulling false to draw all the faces into the maps, as before December 2026
+	 * @since Dec 2026
+	 */
+	public void setBackFaceCulling(boolean backFaceCulling) {
+		if (backFaceCulling != this.backFaceCulling) invalidateShadowMap();
+		this.backFaceCulling = backFaceCulling;
+	}
+
+	/** @return true if the faces turned away from the light are left out of the maps (see setBackFaceCulling()) */
+	public boolean isBackFaceCulling() {
+		return backFaceCulling;
+	}
+
+	/** @return the number of triangles left out of the maps as turned away from the light, since this light was created */
+	public long getCulledShadowTriangles() {
+		return culledShadowTriangles;
+	}
+
 	// ------------------------------------------------------------------
 	// Keeping the shadow map from one frame to the next
 	// ------------------------------------------------------------------
@@ -1025,4 +1135,4 @@ public abstract class ShadowingLight extends Light {
 		return shadowingBoxType_string;
 	}
 
-}
+}

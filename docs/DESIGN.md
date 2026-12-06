@@ -916,6 +916,18 @@ half a texel if the map is coarser than that), converted to NDC for the current 
 **slope-scaled** by `1 / max(N·L, floor)` so grazing surfaces (such as a floor under a low sun) get
 more tolerance than surfaces facing the light.
 
+**Leaving out the faces turned away from the light** (December 2026, `ShadowingLight.setBackFaceCulling()`, on by
+default). A closed Element (`Element.isClosed()`) hides its faces turned away from the light behind those that face
+it, which are nearer to the light: the map keeps their depth anyway. They are left out, about half of the triangles of
+the map. The test is made in the coordinates of the model, with no normal to transform: a normal n of the model becomes
+M^-T n in the world, and (M^-T n) · d = n · (M^-1 d), so the light (its direction, or its position) is brought once per
+Element into the model, by the inverse of the 3x3 part of its Model matrix. The normal is the geometric one of the
+triangle (the cross product of two edges), turned to the side of its vertex normals: the winding of the triangles is
+not reliable in this engine (a `Sphere` is wound inwards). The maps are the same but for a few texels on the
+silhouettes, where the faces meet: on the gearbox, 0.05 % of the pixels differ, by 5 levels of 255 at most, at the
+edges of the soft shadows. An Element declared closed that is not (a hole, an open side) would lose the shadow of its
+inside: declare it open, or switch the culling off.
+
 **Keeping the map.** A map is drawn again at each frame by default. When the application declares that the
 casters of a light are static (`ShadowingLight.setStaticShadowCasters(true)`), each map (each face of a point
 light) remembers the inputs it was drawn from: the 16 coefficients of its View·Projection matrix (position or
@@ -1088,6 +1100,9 @@ edges of the screen. The consequences are the reasons of the choice:
 - **A deterministic image**: each pixel sees the faces in the same order as with one thread, so the image, the shadow
   maps and even the statistics are the same for 1, 2, 8 or 16 threads (`TestRenderThreads` checks it in every
   rendering mode). A bug can always be reproduced, and stepped through in a debugger, with `setRenderThreads(1)`.
+  This guarantee is absolute. Another one is not to be confused with it: the identity of the images with the previous
+  version of the engine, which every pure optimization keeps, and a change of the algorithm may break on purpose, once,
+  in a commit of its own (see "Two guarantees" in §8 of the performance audit).
 - **Little code, nothing hidden**: the rasterizer and the consumers are unchanged; `BandRasterizer` (≈ 300 lines,
   comments included) holds all the parallelism of the engine.
 
