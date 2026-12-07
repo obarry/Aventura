@@ -651,4 +651,20 @@ Elements (performance audit MT4 and MT5, DESIGN.md §8): the same images, the ch
 suits it, a few dozen batches with 2 threads, but its largest Element, the gear of 81 teeth (7,384 triangles, a fifth
 of the scene), is the smallest piece of work a thread can be given. In the workspace, 2 threads against 1: `GEOMETRY`
 from 10.5 to 7.3 ms; with 20 threads simulated on 2 cores, `GEOMETRY` from 12-14 to 9.5-10 ms and `SHADOWS` from 28-31
-to 26-27 ms. The real measure is on Olivier's laptop.
+to 26-27 ms.
+
+On Olivier's laptop (20 threads), R9, MT4 and MT5 together, three runs of each mode (the new reference checksums, the
+same with 1 thread and with 20: `gearbox` 4677640266913349985, `gearboxstill` -5298674645368884520, `gearboxcad`
+9139414672438874181):
+
+| Mode | Laptop, after the binning (20 threads) | After R9, MT4 and MT5 (20 threads) | The same, 1 thread |
+|---|---|---|---|
+| `gearbox` | 57 to 59 ms (shadows 12, main pass 33 to 35) | **48 to 52 ms** (shadows 7.1 to 7.4, geometry 3.0 to 3.1, main pass 31 to 35) | 216 to 221 ms (shadows 11 to 12, geometry 4.4 to 4.9, main pass 172 to 177) |
+| `gearboxstill` | 46 to 62 ms | **45 to 48 ms** (geometry 2.4 to 3.0) | 203 to 208 ms |
+| `gearboxcad` | 49 to 51 ms | **38 to 45 ms** | 180 to 185 ms |
+
+Most of the gain comes from R9: the geometry costs only about 4.5 ms with one thread, so MT4 saves about 1.5 ms, the
+fixed costs (waking the threads, joining the lists, the largest gear) weighing as much as the work shared. Its value
+is elsewhere: the geometry no longer stays on one core when cores are added. With 20 threads the main pass is 5.2
+times faster than with one, the post-processes 6 times, the whole image 4.4 times; the main pass is now two thirds of
+the image, and the next target (with its 124 MB allocated per image, audit D2).

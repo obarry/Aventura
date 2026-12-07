@@ -1354,3 +1354,11 @@ engrenages en rotation) : `GEOMETRY` passe de 10,5 à 7,3 ms (médiane) ; avec 2
 pas découpé, donc le plus grand est le plus petit travail possible (un engrenage de 7 384 des 36 500 triangles de la
 boîte de vitesses, 20 %) ; la jonction des listes reste dans le thread de rendu (environ 1 ms dans l'espace de
 travail).
+
+**Sur le portable d'Olivier (7 décembre, 20 threads)**, R9, MT4 et MT5 ensemble : `gearbox` passe de 57-59 à 48-52 ms
+(`SHADOWS` de 12 à 7,1-7,4, `GEOMETRY` environ 3,0), `gearboxcad` de 49-51 à 38-45 ms ; les mêmes sommes de contrôle
+avec 1 thread et avec 20. Avec 1 thread, `GEOMETRY` vaut 4,4 à 4,9 ms : MT4 n'en fait gagner qu'environ 1,5 ms, ses
+coûts fixes (le réveil des threads, la jonction, le plus grand Element) pesant autant que le travail partagé, et
+l'essentiel du gain vient de R9. MT4 et MT5 évitent que la géométrie reste sur un seul cœur quand on en ajoute. De 1 à
+20 threads, `MAIN_PASS` est 5,2 fois plus rapide (172 à 33 ms), les post-traitements 6 fois, l'image 4,4 fois : la
+passe principale fait maintenant les deux tiers de l'image (voir GEARBOX.md §11).

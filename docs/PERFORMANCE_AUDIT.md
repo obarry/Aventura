@@ -1317,3 +1317,11 @@ gears turning): `GEOMETRY` from 10.5 to 7.3 ms (median); with 20 threads simulat
 and `SHADOWS` from 28-31 to 26-27 ms. The gain must be measured on more cores. The limit: an Element is not cut, so
 the largest one is the smallest piece of work (a gear of 7,384 of the 36,500 triangles of the gearbox, 20 %); the join
 of the lists stays in the rendering thread (about 1 ms in the workspace).
+
+**On Olivier's laptop (December 7, 20 threads)**, R9, MT4 and MT5 together: `gearbox` from 57-59 to 48-52 ms
+(`SHADOWS` from 12 to 7.1-7.4, `GEOMETRY` about 3.0), `gearboxcad` from 49-51 to 38-45 ms; the same checksums with 1
+thread and with 20. With 1 thread, `GEOMETRY` is 4.4 to 4.9 ms: MT4 saves only about 1.5 ms of it, its fixed costs
+(waking the threads, the join, the largest Element) weighing as much as the work shared, and most of the gain comes
+from R9. MT4 and MT5 keep the geometry from staying on one core as cores are added. From 1 to 20 threads, `MAIN_PASS`
+is 5.2 times faster (172 to 33 ms), the post-processes 6 times, the image 4.4 times: the main pass is now two thirds
+of the image (see GEARBOX.md §11).
