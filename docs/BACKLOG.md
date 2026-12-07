@@ -558,6 +558,21 @@ proposals, their expected gains and their order are in
 on the `perf-multithreading` branch:
 
 - **P0. Measure first**: the `TempleRuins` scene in `PerfBench`, the phases for 1 and N threads.
+- **P1. Measure the regularity of the images, not only their median** (next, December 2026): since R9, MT4 and MT5,
+  Olivier sees small hitches in the helicopter tours and visits of the three demos (`TempleRuins`, `StarshipInterior`,
+  `GearboxShowcase`), fewer after a first lap or about a minute. A tour moves the camera by the time elapsed, so a slow
+  image shows as a jump. Suspects: the garbage collector (about 125 MB allocated per image, 2.5 GB/s at 20 images per
+  second; the heap and the young generation still growing during the first minute); the JIT compilers in the first
+  minute, taking cores from the raster threads, while one thread held back holds back a whole stage at each barrier
+  (MT4 and MT5 added barriers); the mixed fast and efficient cores of the laptop. Steps:
+  1. A first look without code: the demos run with `-Xlog:gc` (each pause, its time and its duration, to set against
+     the hitches), then with `-Xlog:gc -Xms2g` (a heap at its size from the start: do the early hitches go?).
+  2. `PerfBench`: the 95th percentile and the maximum of the times per image next to the median, and the number and
+     duration of the GC pauses per image (`GarbageCollectorMXBean`), for 1 and N threads.
+  3. Then, depending on the result: the allocations of the main pass (audit D2, the `Color` per texel, now worth it
+     for the regularity rather than the throughput), or leaving a core or two free for the GC, the JIT and Swing
+     (`RENDER_THREADS_AUTO` one thread fewer than the processors: the opposite of the choice of DESIGN.md §8, to be
+     discussed).
 - **R1**: hierarchical frustum culling by `Element`, before any new threads.
 - **MT4 / MT5, done (December 2026)**: the geometry stages of the main pass and of the shadow maps in parallel, by
   batches of `Element`s (`ElementBatches`), with identical images.
