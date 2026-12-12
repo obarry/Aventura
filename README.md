@@ -116,6 +116,22 @@ The textures of the demos are resources of `aventura-demos` (`src/main/resources
 
 Eclipse, IntelliJ IDEA and VS Code all open the project as an existing Maven project: import the root folder, and the IDE finds the parent `pom.xml` and its two modules, `aventura-engine` and `aventura-demos` (in Eclipse: *File > Import > Maven > Existing Maven Projects*). Each module has its sources in `src/main/java` and its tests in `src/test/java`.
 
+### Pinch to zoom on a Windows touch screen
+
+The demos with a camera you drive (`FractalLandscape`, `TempleRuins`, `StarshipInterior`, `GearboxShowcase`) zoom with the mouse wheel. On a touchpad the pinch works out of the box, because the driver sends it as `Ctrl` + mouse wheel. On a **touch screen under Windows**, it does nothing by default: one finger drags the camera, but two fingers are ignored. To get the pinch, run the demo with this JVM option:
+
+```
+-Dawt.touchKeyboardAutoShowIsEnabled=false
+```
+
+- In Eclipse: *Run > Run Configurations...*, the configuration of the demo, *Arguments* tab, *VM arguments*.
+- With Maven: `mvn test-compile exec:java -Dawt.touchKeyboardAutoShowIsEnabled=false -Dexec.mainClass=com.aventura.demo.gearbox.GearboxShowcase` (in PowerShell, put each `-D` option in quotes).
+- From the jars: `java -Dawt.touchKeyboardAutoShowIsEnabled=false -cp ... com.aventura.demo.gearbox.GearboxShowcase`.
+
+**The problem it solves.** Since JDK 10 (JDK-8166772), AWT can show the Windows touch keyboard when a text component is touched. To know that a mouse event comes from a finger, it registers every native window for raw touch input (`RegisterTouchWindow`, on Windows 8 and later). Windows then sends that window raw contacts (`WM_TOUCH`) **instead of** gestures (`WM_GESTURE`). AWT only uses the contacts to mark the mouse events that Windows still makes from a single finger, and drops the rest: the pinch, which needs two contacts, never reaches the application. With the property set to `false`, AWT does not register the window, Windows sends gestures again, and its default handler turns the pinch into `Ctrl` + mouse wheel (`WM_MOUSEWHEEL` with `MK_CONTROL`), exactly as a touchpad does. The demos then zoom with no code of their own: spreading the fingers zooms in, pinching them zooms out.
+
+**What it costs.** The touch keyboard no longer opens by itself when a text component is touched; the demos have no field to type in. The option has no effect outside Windows. Setting it in the code of the demos, so that no run configuration is needed, is in the [backlog](docs/BACKLOG.md#10-embedding-aventura-in-an-application).
+
 ## Hello, Aventura
 
 The following program builds a small scene, renders it **off-screen** with shadows and writes a PNG (no window, no texture files needed). It produces the first image of the gallery above.
