@@ -549,6 +549,16 @@ engine can already do it; what is missing is mostly around it. Each item stays a
   release tags (**done**: `3.3.0-SNAPSHOT`, after the 3.2.0 release; it was `0.0.1-SNAPSHOT`); a stable API with semantic
   versioning from then on.
 - **Other toolkits.** A JavaFX view (§6), so that the same component exists in both toolkits.
+- **Pinch to zoom on a Windows touch screen, without a run configuration.** Today the pinch of a touch screen
+  only zooms when the demo runs with `-Dawt.touchKeyboardAutoShowIsEnabled=false` (the problem and the option:
+  README, "Pinch to zoom on a Windows touch screen"); a clone of the project, or `mvn exec:java` without the option,
+  loses it with no explanation. Idea: set the property in the code, in a small class shared by the demos (next to
+  `DemoTextures`), called on the first line of each `main()` that has a camera driven by the mouse:
+  `if (System.getProperty("awt.touchKeyboardAutoShowIsEnabled") == null) System.setProperty(..., "false");`.
+  It must run before any AWT class starts the toolkit, which reads the property once; testing for `null` lets an
+  explicit `-D...=true` keep the last word. A comment there explains why, next to `mouseWheelMoved()`. The
+  ready-made Swing component above would document the same choice for the applications that embed it. Possibly a
+  factor of its own for the pinch, told apart from the scroll by `MouseWheelEvent.isControlDown()`.
 
 ## 11. Performance, phase 2
 
