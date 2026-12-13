@@ -131,4 +131,55 @@ public class TestElement {
 				+ "subtree it is given, not just recompute its own direct child's \"full\"",
 				expected.equals(actual));
 	}
+
+	@Test
+	public void testLocalTransformation_isTheLocalOneNotTheAccumulatedOne() {
+		System.out.println("***** Test Element : testLocalTransformation_isTheLocalOneNotTheAccumulatedOne *****");
+
+		Element root = new Element("root");
+		root.setTransformation(new Transformation(new Translation(new Vector3(10, 0, 0))));
+		Element child = new Element("child");
+		child.setTransformation(new Transformation(new Scaling(2)));
+		root.addElement(child);
+
+		Vector4 p = new Vector4(1, 0, 0, EPS_FREE_POINT_W);
+
+		// The local matrix of the child is its own scaling only: the translation of the parent is not in it
+		assertEquals("local transformation of the child", new Vector4(2, 0, 0, 1), child.getLocalTransformation().times(p));
+		// While the accumulated one has both: scaling first, then the translation of the parent
+		assertEquals("accumulated transformation of the child", new Vector4(12, 0, 0, 1), child.getTransformation().times(p));
+		// For a root Element, local and accumulated are the same
+		assertEquals(root.getTransformation().times(p), root.getLocalTransformation().times(p));
+	}
+
+	@Test
+	public void testLocalTransformation_identityByDefault() {
+		System.out.println("***** Test Element : testLocalTransformation_identityByDefault *****");
+
+		Element element = new Element("plain");
+		assertNotNull(element.getLocalTransformation());
+		Vector4 p = new Vector4(3, 4, 5, EPS_FREE_POINT_W);
+		assertEquals(p, element.getLocalTransformation().times(p));
+	}
+
+	@Test
+	public void testLocalTransformation_rebuildsTheSameAccumulatedOne() {
+		System.out.println("***** Test Element : testLocalTransformation_rebuildsTheSameAccumulatedOne *****");
+
+		// What a model file does: write the local matrix of each Element, and give them back to a new tree
+		Element root = new Element("root");
+		root.setTransformation(new Transformation(new Rotation((float) (Math.PI / 2), new Vector3(0, 0, 1))));
+		Element child = new Element("child");
+		child.setTransformation(new Transformation(new Translation(new Vector3(1, 2, 3))));
+		root.addElement(child);
+
+		Element root2 = new Element("root2");
+		root2.setTransformation(new Transformation(root.getLocalTransformation()));
+		Element child2 = new Element("child2");
+		child2.setTransformation(new Transformation(child.getLocalTransformation()));
+		root2.addElement(child2);
+
+		Vector4 p = new Vector4(1, 1, 1, EPS_FREE_POINT_W);
+		assertEquals(child.getTransformation().times(p), child2.getTransformation().times(p));
+	}
 }

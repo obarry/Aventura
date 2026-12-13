@@ -390,6 +390,21 @@ public class Element implements Transformable, Shape, Generable {
 		return full;
 	}
 
+	/**
+	 * The LOCAL transformation of this Element: the one given by setTransformation() and combineTransformation(), from
+	 * the Element to its parent (to the World for a root Element), identity by default. It is what a model file has
+	 * to store for each Element, since the parents give back the rest when the tree is rebuilt.
+	 * <p>
+	 * Not to be mistaken with getTransformation(), which returns the accumulated Transformation from the Element to the
+	 * World (the local ones of all its ancestors and its own, composed).
+	 *
+	 * @return the local Transformation of this Element, never null
+	 * @since 3.3
+	 */
+	public Transformation getLocalTransformation() {
+		return transform;
+	}
+
 	// Transform the World position of the Vertices only
 	// Do NOT transform the projected position NOR the normals of the Vertex
 	// It is supposed to be used before calculating normals and projecting Elements through RenderEngine
