@@ -546,7 +546,8 @@ engine can already do it; what is missing is mostly around it. Each item stays a
   their textures another (`aventura-demos`). Still to do: runnable jars of the demos (`TempleRuins` first), a
   published artifact (Maven Central: the `groupId` must be a domain one owns, or `io.github.obarry`), a
   `module-info.java` that exports the API packages only; a pom version that follows the
-  release tags (**done**: `3.3.0-SNAPSHOT`, after the 3.2.0 release; it was `0.0.1-SNAPSHOT`); a stable API with semantic
+  release tags (**done**: `3.5.0-SNAPSHOT`, after the 3.4.0 release; it was `0.0.1-SNAPSHOT`, then `3.3.0-SNAPSHOT`; from now
+  on the pom goes to `X.Y.0` just before the tag and to `X.(Y+1).0-SNAPSHOT` just after); a stable API with semantic
   versioning from then on.
 - **Other toolkits.** A JavaFX view (§6), so that the same component exists in both toolkits.
 - **Pinch to zoom on a Windows touch screen, without a run configuration.** Today the pinch of a touch screen
