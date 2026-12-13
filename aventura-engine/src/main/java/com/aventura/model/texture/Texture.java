@@ -63,6 +63,15 @@ public class Texture extends SurfaceMap {
 	// itself. null until they are built: they are only needed by getInterpolatedColor(s, t, pixelSize).
 	protected int[][] mipTexels = null;
 
+	// Where the texels were read from, and how (see getSourceFile(), getSourceUrl(), getDirection()...): nothing for
+	// a Texture that was not read from an image (new Texture(width, height), then setColor()), which a model file cannot
+	// refer to
+	protected File sourceFile = null;
+	protected URL sourceUrl = null;
+	protected int direction = TEXTURE_DIRECTION_VERTICAL;
+	protected int horizontalOrientation = TEXTURE_ORIENTATION_NORMAL;
+	protected int verticalOrientation = TEXTURE_ORIENTATION_NORMAL;
+
 	
 	/**
 	 * Create an empty Texture of a given width and height
@@ -83,6 +92,7 @@ public class Texture extends SurfaceMap {
 	 */
 	public Texture(String fileName) {
 		this(readImage(fileName), new File(fileName).getName());
+		this.sourceFile = new File(fileName);
 	}
 
 	/**
@@ -101,6 +111,7 @@ public class Texture extends SurfaceMap {
 	 */
 	public Texture(URL url) {
 		this(readImage(url), nameOf(url));
+		this.sourceUrl = url;
 	}
 
 	/** Create a Texture from an image already read, with the name of its source (see getName()) */
@@ -123,6 +134,7 @@ public class Texture extends SurfaceMap {
 	 */
 	public Texture(String fileName, int direction, int horizontal_orientation, int vertical_orientation) {
 		this(readImage(fileName), new File(fileName).getName(), direction, horizontal_orientation, vertical_orientation);
+		this.sourceFile = new File(fileName);
 	}
 
 	/**
@@ -134,11 +146,15 @@ public class Texture extends SurfaceMap {
 	 */
 	public Texture(URL url, int direction, int horizontal_orientation, int vertical_orientation) {
 		this(readImage(url), nameOf(url), direction, horizontal_orientation, vertical_orientation);
+		this.sourceUrl = url;
 	}
 
 	/** Create a Texture from an image already read, with a direction and orientations */
 	private Texture(BufferedImage img, String name, int direction, int horizontal_orientation, int vertical_orientation) {
 		this.name = name;
+		this.direction = direction;
+		this.horizontalOrientation = horizontal_orientation;
+		this.verticalOrientation = vertical_orientation;
 
 		if (direction == TEXTURE_DIRECTION_VERTICAL) {
 			this.height = img.getHeight();
@@ -212,6 +228,60 @@ public class Texture extends SurfaceMap {
 		img.flush();
 	}
 	
+	/**
+	 * @return the image file this Texture was read from, as it was given to the constructor (a relative path stays
+	 *         relative), or null if it was not read from a file (from a URL, or created texel by texel)
+	 * @since 3.3
+	 */
+	public File getSourceFile() {
+		return sourceFile;
+	}
+
+	/**
+	 * @return the URL of the image this Texture was read from (typically a resource of the classpath), or null if it
+	 *         was not read from a URL
+	 * @since 3.3
+	 */
+	public URL getSourceUrl() {
+		return sourceUrl;
+	}
+
+	/**
+	 * @return true if this Texture was read from an image (a file or a URL), so that something can tell where it
+	 *         comes from; false for a Texture created texel by texel
+	 * @since 3.3
+	 */
+	public boolean hasSource() {
+		return sourceFile != null || sourceUrl != null;
+	}
+
+	/**
+	 * @return TEXTURE_DIRECTION_VERTICAL or TEXTURE_DIRECTION_HORIZONTAL, the direction this Texture was read with
+	 *         (TEXTURE_DIRECTION_VERTICAL when it was read without any)
+	 * @since 3.3
+	 */
+	public int getDirection() {
+		return direction;
+	}
+
+	/**
+	 * @return TEXTURE_ORIENTATION_NORMAL or TEXTURE_ORIENTATION_OPPOSITE, the horizontal orientation this Texture was
+	 *         read with (normal when it was read without any)
+	 * @since 3.3
+	 */
+	public int getHorizontalOrientation() {
+		return horizontalOrientation;
+	}
+
+	/**
+	 * @return TEXTURE_ORIENTATION_NORMAL or TEXTURE_ORIENTATION_OPPOSITE, the vertical orientation this Texture was
+	 *         read with (normal when it was read without any)
+	 * @since 3.3
+	 */
+	public int getVerticalOrientation() {
+		return verticalOrientation;
+	}
+
 	/**
 	 * Reads an image file.
 	 * @throws TextureLoadException if the file cannot be read/decoded as an image: fails fast with a clear message

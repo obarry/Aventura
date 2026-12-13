@@ -132,4 +132,55 @@ public class TestTextureLoading {
 		text.toFile().deleteOnExit();
 		new Texture(text.toUri().toURL());
 	}
+
+	@Test
+	public void testSourceOfATextureReadFromAFile() throws IOException {
+		File file = writeImage("tiles.png");
+		Texture texture = new Texture(file.getPath());
+		assertTrue(texture.hasSource());
+		assertEquals(file, texture.getSourceFile());
+		assertNull(texture.getSourceUrl());
+		assertEquals("read without direction: vertical", Texture.TEXTURE_DIRECTION_VERTICAL, texture.getDirection());
+		assertEquals(Texture.TEXTURE_ORIENTATION_NORMAL, texture.getHorizontalOrientation());
+		assertEquals(Texture.TEXTURE_ORIENTATION_NORMAL, texture.getVerticalOrientation());
+	}
+
+	@Test
+	public void testSourceKeepsDirectionAndOrientations() throws IOException {
+		File file = writeImage("tiles.png");
+		Texture texture = new Texture(file.getPath(), Texture.TEXTURE_DIRECTION_HORIZONTAL, Texture.TEXTURE_ORIENTATION_OPPOSITE,
+				Texture.TEXTURE_ORIENTATION_NORMAL);
+		assertEquals(file, texture.getSourceFile());
+		assertEquals(Texture.TEXTURE_DIRECTION_HORIZONTAL, texture.getDirection());
+		assertEquals(Texture.TEXTURE_ORIENTATION_OPPOSITE, texture.getHorizontalOrientation());
+		assertEquals(Texture.TEXTURE_ORIENTATION_NORMAL, texture.getVerticalOrientation());
+
+		// Reading the file again with what the Texture remembers gives the same texels: what a model file relies on
+		Texture again = new Texture(texture.getSourceFile().getPath(), texture.getDirection(), texture.getHorizontalOrientation(),
+				texture.getVerticalOrientation());
+		assertSameTexels(texture, again);
+	}
+
+	@Test
+	public void testSourceOfATextureReadFromAUrl() throws IOException {
+		File file = writeImage("tiles.png");
+		URL url = file.toURI().toURL();
+		Texture texture = new Texture(url, Texture.TEXTURE_DIRECTION_VERTICAL, Texture.TEXTURE_ORIENTATION_OPPOSITE,
+				Texture.TEXTURE_ORIENTATION_OPPOSITE);
+		assertTrue(texture.hasSource());
+		assertEquals(url, texture.getSourceUrl());
+		assertNull(texture.getSourceFile());
+		assertEquals(Texture.TEXTURE_ORIENTATION_OPPOSITE, texture.getHorizontalOrientation());
+		assertEquals(Texture.TEXTURE_ORIENTATION_OPPOSITE, texture.getVerticalOrientation());
+		assertEquals(url, new Texture(url).getSourceUrl());
+	}
+
+	@Test
+	public void testATextureCreatedTexelByTexelHasNoSource() {
+		Texture texture = new Texture(4, 4);
+		texture.setColor(1, 1, Color.RED);
+		assertFalse(texture.hasSource());
+		assertNull(texture.getSourceFile());
+		assertNull(texture.getSourceUrl());
+	}
 }
