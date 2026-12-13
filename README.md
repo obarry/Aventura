@@ -86,8 +86,8 @@ This builds the two modules of the project, runs their unit tests and produces t
 
 | Module | Jar | Content |
 |---|---|---|
-| `aventura-engine` | `aventura-engine/target/aventura-engine-3.3.0-SNAPSHOT.jar` | The rendering engine alone, without any dependency: what an application depends on |
-| `aventura-demos` | `aventura-demos/target/aventura-demos-3.3.0-SNAPSHOT.jar` | The demo applications and their textures (in its test sources: the visual test programs, the examples of the cookbooks, the scene viewer and the generator of the documentation images) |
+| `aventura-engine` | `aventura-engine/target/aventura-engine-3.5.0-SNAPSHOT.jar` | The rendering engine alone, without any dependency: what an application depends on |
+| `aventura-demos` | `aventura-demos/target/aventura-demos-3.5.0-SNAPSHOT.jar` | The demo applications and their textures (in its test sources: the visual test programs, the examples of the cookbooks, the scene viewer and the generator of the documentation images) |
 
 ### Run a demo
 
@@ -107,7 +107,7 @@ mvn test-compile exec:java -Dexec.mainClass=com.aventura.demo.temple.TempleRuins
 mvn test-compile exec:java -Dexec.mainClass=com.aventura.test.TestSphereTexture
 
 # Or straight from the jars built above (use ';' instead of ':' on Windows)
-java -cp aventura-engine/target/aventura-engine-3.3.0-SNAPSHOT.jar:aventura-demos/target/aventura-demos-3.3.0-SNAPSHOT.jar com.aventura.demo.temple.TempleRuins
+java -cp aventura-engine/target/aventura-engine-3.5.0-SNAPSHOT.jar:aventura-demos/target/aventura-demos-3.5.0-SNAPSHOT.jar com.aventura.demo.temple.TempleRuins
 ```
 
 The textures of the demos are resources of `aventura-demos` (`src/main/resources/texture`), read from the classpath: the demos run from any directory, and from the jar as well.
@@ -638,11 +638,11 @@ then declare the engine as a dependency (the demos are not needed):
 <dependency>
   <groupId>com.aventura</groupId>
   <artifactId>aventura-engine</artifactId>
-  <version>3.3.0-SNAPSHOT</version>
+  <version>3.5.0-SNAPSHOT</version>
 </dependency>
 ```
 
-Or simply put `aventura-engine-3.3.0-SNAPSHOT.jar` on the classpath of your application: it has no dependency of its own.
+Or simply put `aventura-engine-3.5.0-SNAPSHOT.jar` on the classpath of your application: it has no dependency of its own.
 
 ## Project layout
 

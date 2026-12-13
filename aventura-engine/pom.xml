@@ -5,7 +5,7 @@
   <parent>
     <groupId>com.aventura</groupId>
     <artifactId>aventura-parent</artifactId>
-    <version>3.3.0-SNAPSHOT</version>
+    <version>3.5.0-SNAPSHOT</version>
   </parent>
 
   <!-- The rendering engine alone: math, model, engine, contexts, views, tools. Pure Java, no runtime dependency
