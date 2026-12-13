@@ -37,7 +37,7 @@ atmosphere and visible lights already in place).
 
 - Saving the rendering configuration (`RenderContext`, `PerspectiveContext`): these describe how to draw,
   not what to draw.
-- Importing arbitrary third-party scenes (glTF, FBX, ...). OBJ is a possible later addition, see
+- Importing arbitrary third-party scenes (FBX, ...). OBJ and glTF 2.0 are the possible later additions, see
   [section 3](#3-scope-and-phases).
 - Streaming or very large models: the file is read and written as a whole.
 
@@ -54,6 +54,7 @@ The following facts were checked in the source before writing this plan, because
 | `Element.getTransformation()` returns `full`, the **accumulated** world matrix; the local matrix (`transform`) has no getter. | The writer needs the local matrix: it must not write `full`, which would be applied twice by the parents on reload. A getter is required ([section 7](#7-changes-required-in-the-engine)). |
 | A `Vertex` has a position, an optional normal and an optional color (the color is currently ignored by the renderer, see BACKLOG §5). Its world and projected positions are derived at render time. | Write position, normal and color; never the derived data. |
 | A `Triangle` references three `Vertex` objects (shared with other triangles), and may carry a color, a `Texture`, three texture coordinates (`t1..t3`) and a texture orientation. | Vertices are written once in a list and triangles refer to them by index. |
+| *(Checked again in December 2026.)* Since this plan was written, the model has grown: an `Element` also has an emission color and map, a specular map, a reflection map, a reflectivity and a reflection blur (all with getters), and a `Triangle` can have its own emission color and map. A `Texture` now has a name (the file name **without its directory**) and a wrap mode (`SurfaceMap.WrapMode`), but still not its path. `Texture` is the only `SurfaceMap` for now (no bump map yet). | The "texture" entry of the format becomes a table of **maps** (one entry per distinct `Texture`, with its wrap mode), referenced by the triangle texture and by the element maps. Every map has the same source-file problem as the triangle texture ([section 7](#7-changes-required-in-the-engine)). The new getters mean no engine change for the colors and scalars. |
 | `Mesh` classes (`RectangleMesh`, `FanMesh`, ...) only help generating triangles; once built, face colors and textures are stored on the triangles. | Writing raw triangles captures everything the meshes produced. |
 | **Materials are not stored in the model.** `SolidMaterial` and `TexturedMaterial` are created by the engine at render time from the element colors and the triangle texture. | No `Material` is serialized. |
 | A `Texture` keeps only its decoded texels (`int[]`, width, height), **not the file it came from**, nor the direction and orientation arguments of its constructor. | A file can reference a texture by path only if the engine remembers it ([section 7](#7-changes-required-in-the-engine)). |
@@ -72,7 +73,7 @@ The format is designed in layers, so that each phase is useful on its own.
 | **1. Geometry tree** | `World` colors, `Element` tree, local matrices, element colors and specular data, vertices, normals, triangles, triangle colors, textures. Geometry is written **raw** for every element, including the built-in shapes. | Always correct, whatever the shape; no new getters on the shapes; this is the full round trip. |
 | **2. Procedural shapes** | A built-in shape may be written as `type` + constructor parameters instead of raw vertices and triangles; the reader rebuilds it by calling the constructor and `build()`. | Much smaller and hand-editable files, but it needs getters on the shapes and a type registry, so it comes after the raw round trip works. |
 | **3. Scene** | Camera, lights (with shadow settings and `LightAppearance`), atmosphere (`Haze`, `SphericalFog`). | Everything that makes a complete scene, kept out of phase 1 to keep the first iteration small. |
-| **4. Other formats** | OBJ import/export (+ `.mtl`), registered in the same reader/writer registry. | Flat geometry only, no hierarchy; the already planned idea "Model import OBJ" of [DESIGN.md §12](DESIGN.md#12-history-limitations-and-roadmap). It needs no JSON library, so it could also live in the engine: keeping all formats in the I/O module keeps one home for file support. |
+| **4. Other formats** | **glTF 2.0** (`.gltf` / `.glb`) as the interchange format with the rest of the world, and OBJ (+ `.mtl`) as the simple one, both registered in the same reader/writer registry. | glTF is the standard that keeps a **node hierarchy with local matrices**, which is exactly the `Element` / `Transformation` model (OBJ is flat geometry only), and a `.glb` is self-contained. OBJ is the cheaper first step (already the roadmap idea "Model import OBJ" of [DESIGN.md §12](DESIGN.md#12-history-limitations-and-roadmap)) and needs no JSON library. glTF needs JSON, so it lives in the I/O module, next to the Aventura format. The `.av3d` format stays first because it alone holds what glTF has no place for (procedural shapes, camera and lights of Aventura, atmosphere). See [section 11](#11-open-questions-and-decisions). |
 
 Raw geometry is the safe baseline (phase 1); the parameters of the shapes are an optimization of file size
 and readability (phase 2).
@@ -310,7 +311,7 @@ Small and backward compatible; they are the only engine edits the I/O module nee
 | Change | Where | Why |
 |---|---|---|
 | A getter for the **local** model matrix (for example `Element.getLocalTransformation()`), and for `hasTransformation` if useful | `Element` | `getTransformation()` returns the accumulated matrix. |
-| Remember where a `Texture` came from: the file name and the direction / orientation arguments | `Texture` (new getters, filled by the file constructors) | A saved file refers to a texture by path, which the writer makes relative to the model file. A texture created programmatically (`new Texture(w, h)`) has no source file: saving it is an error (see [section 10](#10-errors-and-validation)). |
+| Remember where a `Texture` came from: its source (a file path, or the URL of a classpath resource, since `Texture(URL)` now exists) and the direction / orientation arguments; the same for the emission, specular and reflection maps, which are `Texture`s | `Texture` (new getters, filled by the file and URL constructors) | A saved file refers to a texture by path, which the writer makes relative to the model file. A texture created programmatically (`new Texture(w, h)`) has no source file: saving it is an error (see [section 10](#10-errors-and-validation)). |
 | Getters for the constructor parameters of the built-in shapes | `Sphere`, `Box`, `Cylinder`, `Cone`, `ConeFrustum`, `Torus`, `Pyramid`, `Trellis`, `Disc` | Phase 2 only. |
 | Optional: a way to set the vertex normals of a loaded element without `calculateNormals()` | existing `Vertex.setNormal()` is enough | Nothing to add if the reader sets them itself. |
 
@@ -344,7 +345,7 @@ Each step ends with `mvn test` green (engine, and I/O module once it exists).
 11. **Phase 2**: shape getters, the `shape` entry, a type registry, tests that a shape written as parameters
     gives the same geometry as the raw round trip.
 12. **Phase 3**: camera, lights, atmosphere.
-13. **Phase 4** (optional): OBJ reader and writer in the same registry.
+13. **Phase 4** (optional): OBJ reader and writer, then glTF 2.0 (`.gltf` / `.glb`), in the same registry (see [section 11](#11-open-questions-and-decisions) for the order).
 
 ---
 
@@ -420,13 +421,14 @@ reader. A cycle cannot occur since the tree is written as nested objects.
   silent conversion.
 - The file extension is **`.av3d`** (JSON text inside). An editor needs to be told it is JSON (file
   association) to colorize it; the content, not the extension, tells the reader what to parse.
-- The I/O module is a **sibling folder** `aventura-io/` ([section 6](#6-maven-structure-a-separate-build-target)).
+- The I/O module is a **separate Maven module**, `aventura-io`, third module of the reactor next to `aventura-engine` and `aventura-demos` ([section 6](#6-maven-structure-a-separate-build-target)). It was first planned as a sibling folder with its own build; the reactor replaced that.
 - "**Aventura 3D**" is the name of the product (documentation, window titles). The code keeps the name
   Aventura: the Maven coordinates (`com.aventura:aventura`, `com.aventura:aventura-io`) and the packages
   (`com.aventura`, `com.aventura.io`) do not change.
 
 **Still open**
 
+- **glTF 2.0 and OBJ, in which order?** The earlier analysis of the geometry module recommended glTF as *the* standard format. The decision taken here is that the Aventura format comes first (it holds everything), and that glTF and OBJ come in phase 4. Proposal: OBJ first (a day of work, a good test of the reader/writer registry with a second format), then glTF (`.glb` first, since it is a single file; `.gltf` with external textures follows the same relative-path rule as `.av3d`). To be confirmed when phase 1 is done.
 - **Compression.** Large landscapes (`Trellis`) make big files; optional gzip on write, detected on read
   (for example `.av3d.gz`).
 - **Normals.** Always store them (exact round trip, larger file), or recompute on load when absent? The
