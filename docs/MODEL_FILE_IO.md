@@ -290,14 +290,15 @@ Whatever the option:
 - Do not edit `.project`, `.classpath` or `.settings/` (see `CLAUDE.md`); in Eclipse, `aventura-io` can be
   imported as its own Maven project.
 - The I/O module declares its dependencies explicitly (the JSON library, the engine, JUnit in `test` scope).
-  Its version is aligned with the engine (`0.0.1-SNAPSHOT` for now).
+  Its version is the one of the reactor, inherited from the parent `pom.xml` like the other modules.
 - The engine must not reference `com.aventura.io`: the dependency goes one way only. A test of the engine
   that fails to compile without the I/O module would be a sign of a leak.
 - The demos that load a file (for example a `SceneViewer` menu "Open...") would need the I/O artifact, so
   they belong in the I/O module (or in a separate demo module), not in the engine's `demo` package.
 - Continuous checks: `mvn test` at the root must keep passing with the I/O module absent.
 
-**JSON library.** Gson (a single jar with no transitive dependencies) is the simplest fit for DTO classes;
+**JSON library.** Gson (a single jar, apart from the small `error_prone_annotations` jar it has declared since
+2.11: annotations only, unused at run time) is the simplest fit for DTO classes;
 Jackson is richer but pulls several jars. Writing a small JSON codec by hand would avoid any dependency
 and would make a separate module less necessary, but it is code to write and maintain for a format that is
 not Aventura's purpose; the decision is to accept one library, confined to the module.
@@ -326,9 +327,9 @@ Each step ends with `mvn test` green (engine, and I/O module once it exists).
 1. **Baseline.** Run `mvn test` on the engine and check it is green before starting.
 2. **Freeze the format** for phase 1: review [section 4](#4-the-aventura-json-format) and the remaining open
    questions of [section 11](#11-open-questions-and-decisions) (compression, normals, demo location).
-3. **Engine prerequisites** ([section 7](#7-changes-required-in-the-engine)): the local matrix getter, and the
+3. **Done (December 2026).** **Engine prerequisites** ([section 7](#7-changes-required-in-the-engine)): the local matrix getter, and the
    texture source information. One small commit each, with unit tests.
-4. **Create the module** (a module of the reactor, see [section 6](#6-maven-structure-a-separate-build-target)):
+4. **Done (December 2026).** **Create the module** (a module of the reactor, see [section 6](#6-maven-structure-a-separate-build-target)):
    `aventura-io/pom.xml` (parent `aventura-parent`, depends on `aventura-engine` and on the JSON library, JUnit 4 in
    `test` scope), listed in the `<modules>` of the parent, the empty `com.aventura.io` packages, a first test that
    proves the engine is on the classpath.

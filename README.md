@@ -82,12 +82,13 @@ cd Aventura
 mvn clean package
 ```
 
-This builds the two modules of the project, runs their unit tests and produces two jars:
+This builds the three modules of the project, runs their unit tests and produces three jars:
 
 | Module | Jar | Content |
 |---|---|---|
 | `aventura-engine` | `aventura-engine/target/aventura-engine-3.5.0-SNAPSHOT.jar` | The rendering engine alone, without any dependency: what an application depends on |
 | `aventura-demos` | `aventura-demos/target/aventura-demos-3.5.0-SNAPSHOT.jar` | The demo applications and their textures (in its test sources: the visual test programs, the examples of the cookbooks, the scene viewer and the generator of the documentation images) |
+| `aventura-io` | `aventura-io/target/aventura-io-3.5.0-SNAPSHOT.jar` | Reading and writing 3D model files (in progress, see [MODEL_FILE_IO.md](docs/MODEL_FILE_IO.md)); depends on the engine and on the Gson JSON library, which the engine does not need |
 
 ### Run a demo
 
@@ -648,7 +649,7 @@ Or simply put `aventura-engine-3.5.0-SNAPSHOT.jar` on the classpath of your appl
 
 ```
 Aventura/
-├── pom.xml                        parent: builds the two modules, holds their shared settings
+├── pom.xml                        parent: builds the three modules, holds their shared settings
 ├── aventura-engine/               the rendering engine (no dependency but the JDK)
 │   ├── src/main/java/com/aventura/   context, engine, math, model, tools, view
 │   └── src/test/java/com/aventura/   JUnit tests
@@ -659,6 +660,9 @@ Aventura/
 │   └── src/test/java/com/aventura/           tests of the demos, cookbook examples (cookbook/),
 │                                             visual test programs (test/), SceneViewer, PerfBench,
 │                                             DocumentationImages (demo/)
+├── aventura-io/                   reading and writing 3D model files (depends on the engine and on Gson)
+│   ├── src/main/java/com/aventura/io/    the readers and writers (json/: the .av3d format)
+│   └── src/test/java/com/aventura/io/    JUnit tests
 └── docs/                          documentation; images/: its images; LightsAndShadowsDesign.pptx
 ```
 

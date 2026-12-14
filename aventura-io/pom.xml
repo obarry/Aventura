@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.aventura</groupId>
+    <artifactId>aventura-parent</artifactId>
+    <version>3.5.0-SNAPSHOT</version>
+  </parent>
+
+  <!-- Reading and writing 3D model files: the Aventura format (.av3d, JSON text) first, other formats later (see
+       docs/MODEL_FILE_IO.md). It depends on the engine and on a JSON library; the engine depends on neither, so that
+       it keeps no dependency but the JDK. -->
+  <artifactId>aventura-io</artifactId>
+  <packaging>jar</packaging>
+
+  <name>Aventura I/O</name>
+  <description>Reading and writing 3D model files for the Aventura 3D rendering engine.</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.aventura</groupId>
+      <artifactId>aventura-engine</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.google.code.gson</groupId>
+      <artifactId>gson</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>junit</groupId>
+      <artifactId>junit</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>
