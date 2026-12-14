@@ -237,15 +237,24 @@ com.aventura.io
 └── json
     ├── Av3dFormat                       signature, version 1.0, extensions
     ├── JsonModelReader / JsonModelWriter
+    ├── ModelToDto                       the mapper of the writer: World -> DTOs, table of the maps, relative paths
+    ├── CompactJsonPrinter               readable and compact text: a vertex or a triangle per line
+    ├── JsonColors                       "#RRGGBB" / "#RRGGBBAA"
     └── dto                              ModelFileDto, WorldDto, MapDto, ElementDto, VertexDto, TriangleDto, TextureDto ... (records)
 ```
 
 Principles:
 
-- **DTOs decouple the file from the engine.** The JSON library maps the file onto small plain classes
-  (`ElementDto`, ...) and a mapper converts them to and from `Element` / `Triangle` / `Vertex`. The engine
-  classes carry no annotation and know nothing about JSON, and the file format can evolve without touching
-  the engine.
+- **DTOs (Data Transfer Objects) decouple the file from the engine.** The JSON library maps the file onto small
+  plain classes (`ElementDto`, ...) and a mapper converts them to and from `Element` / `Triangle` / `Vertex`. The
+  engine classes carry no annotation and know nothing about JSON, and the file format can evolve without touching
+  the engine. See [DTOs (Data Transfer Objects)](#dtos-data-transfer-objects-the-file-and-the-engine-kept-apart)
+  below.
+- **The writer** never leaves a file half written: everything that can be refused (a map without an image file...)
+  is refused before the file is touched, the text goes to a temporary file in the same folder, which then replaces
+  the file in one move. The text is spread over lines by `CompactJsonPrinter`: an object or an array stays on one
+  line when it fits in 120 columns (a vertex, a triangle, a matrix), and is indented otherwise (the pretty printing
+  of Gson puts every number on its own line, which would make files of a hundred thousand lines).
 - **The writer** walks the tree recursively. For each element it numbers its vertices in list order
   (`Element.getVertices()`), writes the **local** matrix, then the triangles with the index of each vertex
   (an identity map from `Vertex` to index), then the children.
@@ -272,6 +281,94 @@ flowchart LR
     D2 --> Wr[ModelWriter]
     Wr --> F
 ```
+
+### DTOs (Data Transfer Objects): the file and the engine kept apart
+
+**What a DTO is.** A DTO, a **Data Transfer Object**, is an object that only *carries data* across a boundary
+(between a program and a file, a network or a database), with no behavior of its own: fields, and nothing else. The
+name comes from the enterprise Java architectures, where DTOs carried data between the layers of an application or
+between servers. In the I/O module, the boundary is the one between the `.av3d` file and the engine, and the DTOs
+are the records of `com.aventura.io.json.dto`: `ModelFileDto`, `WorldDto`, `MapDto`, `ElementDto`, `VertexDto`,
+`TriangleDto`, `TextureDto`...
+
+**Why not write the engine classes directly?** A JSON library such as Gson can turn almost any object into JSON by
+reflection, reading its fields. Giving it the `World` itself would seem the shortest way. But the shape of the engine
+is not the shape of the file:
+
+| In the engine (`World`, `Element`, `Triangle`, `Vertex`, `Texture`) | In the file (the DTOs) |
+|---|---|
+| A `Vertex` object shared by several triangles | Each vertex once, in the list of its element; a triangle gives the indices of its three vertices: `"v": [0, 1, 2]` |
+| A `Texture` object shared by triangles and elements, holding its texels | Each map once, in the `maps` table of the world, referred to by its identifier (`"m0"`); the image by its path, never its texels |
+| `java.awt.Color` objects | Text: `"#RRGGBB"` |
+| The local matrix of an element, and the one accumulated from the world; the world and projected positions and normals, computed again at each image | The local matrix only; no derived data |
+| Every field has a value, defaults included | Only what differs from the defaults: an absent entry (a `null` component of the DTO, which Gson does not write) |
+| Private fields, renamed or added when the engine needs it | Entries fixed by the version of the format |
+
+Serializing the engine classes would write the derived data, write a shared vertex or texture as many times as it is
+used (or loop forever on the parent of an element), and tie every file to the private field names of the engine:
+renaming a field would make the files already written unreadable. The DTOs take this out of the engine.
+
+**Three layers, one direction.**
+
+```
+ .av3d file (JSON text)
+      ▲   │      Gson: reads and writes the records by reflection, no code to write
+      │   ▼
+ DTOs (Data Transfer Objects): ModelFileDto, WorldDto, ElementDto, VertexDto, TriangleDto, MapDto...
+      ▲   │      the mapper: ModelToDto for the writer (step 6), its reverse for the reader (step 7)
+      │   ▼
+ the model of the engine: World, Element, Triangle, Vertex, Texture (aventura-engine, knows nothing of JSON)
+```
+
+- **Gson only sees DTOs.** They are made for it: no annotation, no adapter, the order of the components is the
+  order of the entries in the file (`format` and `version` first).
+- **The mapper is the only code that knows both shapes.** `ModelToDto` numbers the vertices and the maps by
+  identity (an `IdentityHashMap`: the same object, not two equal objects), writes the colors as text, leaves out
+  the defaults, and takes the local matrix. The reader will have the reverse mapper.
+- **The engine never sees a DTO**: the dependency goes one way, from the I/O module to the engine. It is the same
+  principle as the views: the engine does not know Swing (`ImageView`, `GUIView`; `SwingView` is the only view that
+  does), and it does not know JSON.
+
+**The DTOs are records.** A record (Java 16 and later) declares data and nothing else; the compiler writes the
+constructor, the accessors, `equals()`, `hashCode()` and `toString()`:
+
+```java
+public record VertexDto(float[] pos, float[] normal, String color) {
+}
+// VertexDto v = new VertexDto(new float[] { 0, 0, 1 }, null, null);   v.pos(), v.normal(), v.color()
+```
+
+A record is immutable, which suits a DTO: it is a snapshot of the file, or of the World at the moment it is written.
+Gson reads and writes records since its version 2.10. The conventions of the DTOs of the format:
+
+- an **optional** entry has an object type (`Boolean`, `Float`, `Integer`, `String`, a DTO), and `null` means
+  "absent, the default value"; a required number keeps a primitive type (`float reflectivity`);
+- the **order** of the components is the order of the entries in the file;
+- a record compares its components with `equals()`, which for an **array** is the identity: two DTOs with equal
+  arrays are not equal, so the tests compare the arrays themselves (`assertArrayEquals`).
+
+**What the DTOs (Data Transfer Objects) buy.**
+
+- The **format** can evolve without touching the engine: a new minor version adds optional components to the DTOs,
+  and a line to the mapper.
+- The **engine** can evolve without breaking the files: renaming or reorganizing its fields changes the mapper
+  only.
+- The mapper is a **checkpoint**: on read, every index, color and map identifier is checked in the DTOs before a
+  single `Element` is built, so that a broken file never gives a half-built `World` (see
+  [section 10](#10-errors-and-validation)).
+- The **tests** check the content of a file through the DTOs, without parsing text (`TestDtoJson`,
+  `TestJsonModelWriter`).
+
+**What they cost.** Every notion exists twice (`Element` and `ElementDto`), and the mapper must keep them in step.
+It pays here because the two shapes differ a lot; if they were the same, a DTO would only be a useless copy. When
+the engine gains a property that a model file must keep (for example a bump map on `Element`), the change goes
+through all the layers:
+
+1. an optional component in the DTO (`ElementDto`), with an object type;
+2. the writer: `ModelToDto` fills it, `null` when it has its default value;
+3. the reader: its mapper reads it and checks it;
+4. a round-trip test (write, read, compare);
+5. the format: a new **minor** version (`1.0` → `1.1`), described in [section 4](#4-the-aventura-json-format).
 
 ---
 
@@ -359,7 +456,7 @@ Each step ends with `mvn test` green (engine, and I/O module once it exists).
    `test` scope), listed in the `<modules>` of the parent, the empty `com.aventura.io` packages, a first test that
    proves the engine is on the classpath.
 5. **Done (December 2026).** **DTOs and interfaces**: `ModelReader`, `ModelWriter`, `ModelIOException`, the DTO classes.
-6. **Writer for phase 1**: element tree, local matrices, vertices, normals, triangles, colors, textures table.
+6. **Done (December 2026).** **Writer for phase 1**: element tree, local matrices, vertices, normals, triangles, colors, textures table.
 7. **Reader for phase 1**: the reverse, including the validation of [section 10](#10-errors-and-validation).
 8. **Round-trip tests** ([section 9](#9-testing-strategy)).
 9. **Facade and demo**: `ModelFiles.load(path)` (returns a `ModelDocument`), `ModelFiles.save(document, path,
@@ -427,8 +524,10 @@ The reader throws `ModelIOException` (with the position in the file when the JSO
 
 The **writer** throws `ModelUpgradeRefusedException` when the upgrade of an older (or newer-minor) file over
 itself is refused, and `ModelIOException` for a texture that has no source file (created programmatically),
-and for a texture whose path cannot be made relative to the model file (for example another drive on Windows);
-nothing is written silently with a path that would not read back.
+for a texture whose path cannot be made relative to the model file (for example another drive on Windows), for a
+texture read from a URL that is not a file (a jar, the network: a resource of the classpath is accepted when it is a
+file, as when the application runs from its classes), and for a value JSON cannot write (NaN, infinity); nothing is
+written silently with a path that would not read back, and a refused save leaves the file untouched.
 
 Unknown **extra** fields are ignored, so that a newer writer's optional additions do not break an older
 reader. A cycle cannot occur since the tree is written as nested objects.
