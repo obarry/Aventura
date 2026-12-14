@@ -519,7 +519,9 @@ the file format, the architecture and the step-by-step plan are in [MODEL_FILE_I
   `major.minor` format version (1.0 first, see the versioning policy of MODEL_FILE_IO.md §4); older versions are read by default, and rewriting
   one over itself in the current version needs a confirmation from the application (never silent); textures are not embedded, they are referenced by a path
   relative to the model file. The product is called "Aventura 3D", but the Maven coordinates and the packages keep the name
-  Aventura. Still open: optional compression, and where the demo that opens a file lives.
+  Aventura. Also decided (December 2026): optional gzip compression (detected on read by its first bytes, on
+  request on write), vertex normals always written (recomputed only when a file has none), and the demos that
+  open a file in `aventura-demos`, which will depend on `aventura-io` (MODEL_FILE_IO.md §11).
 
 ## 10. Embedding Aventura in an application
 
