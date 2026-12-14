@@ -88,7 +88,8 @@ Design rules:
   `major.minor` string), written first in the file and checked on load. See
   [Versioning policy](#versioning-policy) below.
 - **Indices, not object references**: vertices are listed once per element, triangles use indices.
-- Textures are listed once at the top of the file and referenced by id.
+- The **maps** (textures, emission, specular and reflection maps: every `Texture` of the engine) are listed once in
+  the `maps` table of the world, each under an identifier (`m0`, `m1`...), and referenced by it.
 - A float is written with `Float.toString()` precision, which parses back to the exact same `float`
   (no rounding drift between save and load).
 - Optional fields are omitted when they have their default value (the files stay readable).
@@ -101,42 +102,56 @@ Design rules:
   working directory.
 - The file extension is **`.av3d`**; the content is JSON text, with `"format": "AVENTURA3D"`.
 
-Sketch of a file (phase 1):
+Sketch of a file (phase 1, format 1.0). Each JSON object is a record of `com.aventura.io.json.dto`, named after
+it (`ModelFileDto`, `WorldDto`, `MapDto`, `ElementDto`, `VertexDto`, `TriangleDto`, `TextureDto`...), whose Javadoc
+describes every entry, its default and whether it is optional:
 
 ```json
 {
   "format": "AVENTURA3D",
   "version": "1.0",
-  "generator": "Aventura 3D 0.0.1",
+  "generator": "Aventura 3D 3.5.0",
   "world": {
     "name": "demo",
-    "backgroundColor": "#000000",
     "color": "#FFFFFF",
-    "textures": {
-      "t0": { "path": "../texture/earth.jpg", "direction": 1, "horizontalOrientation": 1, "verticalOrientation": 1 }
+    "backgroundColor": "#000000",
+    "backgroundGradient": { "zenith": "#3060A0", "horizon": "#C0D0E0", "nadir": "#202020" },
+    "maps": {
+      "m0": { "path": "../texture/marble.jpg", "wrap": "REPEAT" },
+      "m1": { "path": "../texture/studio.jpg", "direction": 1, "horizontalOrientation": 1, "verticalOrientation": 2 }
     },
     "elements": [
       {
-        "name": "building",
+        "name": "building1",
         "closed": true,
         "color": "#B0B0B0",
         "specular": { "color": "#FFFFFF", "exponent": 20.0 },
+        "emissionColor": "#000000",
+        "emissionMap": "m0",
+        "specularMap": "m0",
+        "reflection": { "map": "m1", "reflectivity": 0.56, "blur": 2.0 },
         "matrix": [1,0,0,0, 0,1,0,0, 0,0,1,5, 0,0,0,1],
         "vertices": [
           { "pos": [0.0, 0.0, 0.0], "normal": [0.0, 0.0, 1.0] },
           { "pos": [1.0, 0.0, 0.0], "normal": [0.0, 0.0, 1.0] },
-          { "pos": [0.0, 1.0, 0.0], "normal": [0.0, 0.0, 1.0] }
+          { "pos": [0.0, 1.0, 0.0], "normal": [0.0, 0.0, 1.0], "color": "#FF0000" }
         ],
         "triangles": [
-          { "v": [0, 1, 2], "color": "#FF0000", "faceNormal": true, "rectoVerso": false,
-            "texture": { "ref": "t0", "uv": [[0,0],[1,0],[0,1]], "orientation": 0 } }
+          { "v": [0, 1, 2], "color": "#FF0000", "faceNormal": true, "rectoVerso": true,
+            "texture": { "ref": "m0", "uv": [[0,0],[1,0],[0,1]], "orientation": 1 },
+            "emissionColor": "#FFE0A0", "emissionMap": "m0" }
         ],
-        "children": [ { "name": "window", "...": "..." } ]
+        "children": [ { "name": "window2", "...": "..." } ]
       }
     ]
   }
 }
 ```
+
+An optional entry is left out when it has its default value (in the DTOs: a null component, which the JSON library
+does not write). The `uv` of a texture are the texture coordinates (u, v) of the three vertices, in their order; a
+triangle may have them without a texture of its own (`ref` left out), for its emission map or the maps of its
+element.
 
 ### Versioning policy
 
@@ -214,12 +229,15 @@ A new package tree, `com.aventura.io`, in the new module only:
 com.aventura.io
 ├── ModelReader / ModelWriter            interfaces: read(InputStream | Path) -> ModelDocument, write(ModelDocument | World, ...)
 ├── ModelDocument                        result of a read: the World + source file, source version, generator, warnings
+├── FormatVersion                        major.minor, parsed, ordered (a record)
 ├── SaveOptions / UpgradePolicy          ASK | UPGRADE | REFUSE, keepBackup, compress; UpgradeConfirmation callback
-├── ModelFormats                         registry by file extension (".av3d" now, ".obj" later)
-├── ModelIOException                     checked exception for malformed or unsupported files
+├── ModelFormats                         registry by file extension (".av3d" now, ".obj" later) (step 9)
+├── ModelIOException                     checked, extends IOException: a broken file is an I/O failure
+│   └── ModelUpgradeRefusedException     a rewrite in another version refused, the file untouched
 └── json
+    ├── Av3dFormat                       signature, version 1.0, extensions
     ├── JsonModelReader / JsonModelWriter
-    └── dto                              WorldDto, ElementDto, VertexDto, TriangleDto, TextureDto ...
+    └── dto                              ModelFileDto, WorldDto, MapDto, ElementDto, VertexDto, TriangleDto, TextureDto ... (records)
 ```
 
 Principles:
@@ -340,7 +358,7 @@ Each step ends with `mvn test` green (engine, and I/O module once it exists).
    `aventura-io/pom.xml` (parent `aventura-parent`, depends on `aventura-engine` and on the JSON library, JUnit 4 in
    `test` scope), listed in the `<modules>` of the parent, the empty `com.aventura.io` packages, a first test that
    proves the engine is on the classpath.
-5. **DTOs and interfaces**: `ModelReader`, `ModelWriter`, `ModelIOException`, the DTO classes.
+5. **Done (December 2026).** **DTOs and interfaces**: `ModelReader`, `ModelWriter`, `ModelIOException`, the DTO classes.
 6. **Writer for phase 1**: element tree, local matrices, vertices, normals, triangles, colors, textures table.
 7. **Reader for phase 1**: the reverse, including the validation of [section 10](#10-errors-and-validation).
 8. **Round-trip tests** ([section 9](#9-testing-strategy)).
