@@ -1,0 +1,36 @@
+/*
+ * ------------------------------------------------------------------------------
+ * MIT License
+ *
+ * Copyright (c) 2016-2026 Olivier BARRY
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ * ------------------------------------------------------------------------------
+ */
+/**
+ * Reading and writing 3D model files: a {@link com.aventura.model.world.World} saved to a file and loaded back.
+ * <p>
+ * The Aventura format ({@code .av3d}, JSON text) comes first, since it alone holds the whole tree of the
+ * {@link com.aventura.model.world.Element}s with their local matrices, colors and textures; other formats (OBJ,
+ * glTF 2.0) will come later, through the same reader and writer interfaces.
+ * <p>
+ * This package lives in its own module, {@code aventura-io}: it depends on the engine and on a JSON library, the
+ * engine depends on neither. The design, the file format and the plan are in {@code docs/MODEL_FILE_IO.md}.
+ */
+package com.aventura.io;

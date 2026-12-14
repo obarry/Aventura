@@ -509,6 +509,8 @@ the file format, the architecture and the step-by-step plan are in [MODEL_FILE_I
   (`aventura-io`) so that the rendering engine keeps no dependency other than the JDK. The engine never references
   the module. Since the project is a multi-module reactor (`aventura-engine`, `aventura-demos`), `aventura-io` will
   be a third module of it (see [MODEL_FILE_IO.md §6](MODEL_FILE_IO.md#6-maven-structure-a-separate-build-target)).
+  **Done (December 2026):** the module exists, with Gson and a first test that checks its wiring; no reader or
+  writer yet.
 - **Small engine changes needed first** ([§7](MODEL_FILE_IO.md#7-changes-required-in-the-engine)): a getter for the
   local model matrix of an `Element` (`getTransformation()` returns the accumulated one), and a `Texture` that
   remembers its source file and orientation arguments (it keeps only its texels today). Phase 2 also needs getters
