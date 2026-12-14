@@ -88,7 +88,8 @@ Design rules:
   `major.minor` string), written first in the file and checked on load. See
   [Versioning policy](#versioning-policy) below.
 - **Indices, not object references**: vertices are listed once per element, triangles use indices.
-- Textures are listed once at the top of the file and referenced by id.
+- The **maps** (textures, emission, specular and reflection maps: every `Texture` of the engine) are listed once in
+  the `maps` table of the world, each under an identifier (`m0`, `m1`...), and referenced by it.
 - A float is written with `Float.toString()` precision, which parses back to the exact same `float`
   (no rounding drift between save and load).
 - Optional fields are omitted when they have their default value (the files stay readable).
@@ -101,42 +102,56 @@ Design rules:
   working directory.
 - The file extension is **`.av3d`**; the content is JSON text, with `"format": "AVENTURA3D"`.
 
-Sketch of a file (phase 1):
+Sketch of a file (phase 1, format 1.0). Each JSON object is a record of `com.aventura.io.json.dto`, named after
+it (`ModelFileDto`, `WorldDto`, `MapDto`, `ElementDto`, `VertexDto`, `TriangleDto`, `TextureDto`...), whose Javadoc
+describes every entry, its default and whether it is optional:
 
 ```json
 {
   "format": "AVENTURA3D",
   "version": "1.0",
-  "generator": "Aventura 3D 0.0.1",
+  "generator": "Aventura 3D 3.5.0",
   "world": {
     "name": "demo",
-    "backgroundColor": "#000000",
     "color": "#FFFFFF",
-    "textures": {
-      "t0": { "path": "../texture/earth.jpg", "direction": 1, "horizontalOrientation": 1, "verticalOrientation": 1 }
+    "backgroundColor": "#000000",
+    "backgroundGradient": { "zenith": "#3060A0", "horizon": "#C0D0E0", "nadir": "#202020" },
+    "maps": {
+      "m0": { "path": "../texture/marble.jpg", "wrap": "REPEAT" },
+      "m1": { "path": "../texture/studio.jpg", "direction": 1, "horizontalOrientation": 1, "verticalOrientation": 2 }
     },
     "elements": [
       {
-        "name": "building",
+        "name": "building1",
         "closed": true,
         "color": "#B0B0B0",
         "specular": { "color": "#FFFFFF", "exponent": 20.0 },
+        "emissionColor": "#000000",
+        "emissionMap": "m0",
+        "specularMap": "m0",
+        "reflection": { "map": "m1", "reflectivity": 0.56, "blur": 2.0 },
         "matrix": [1,0,0,0, 0,1,0,0, 0,0,1,5, 0,0,0,1],
         "vertices": [
           { "pos": [0.0, 0.0, 0.0], "normal": [0.0, 0.0, 1.0] },
           { "pos": [1.0, 0.0, 0.0], "normal": [0.0, 0.0, 1.0] },
-          { "pos": [0.0, 1.0, 0.0], "normal": [0.0, 0.0, 1.0] }
+          { "pos": [0.0, 1.0, 0.0], "normal": [0.0, 0.0, 1.0], "color": "#FF0000" }
         ],
         "triangles": [
-          { "v": [0, 1, 2], "color": "#FF0000", "faceNormal": true, "rectoVerso": false,
-            "texture": { "ref": "t0", "uv": [[0,0],[1,0],[0,1]], "orientation": 0 } }
+          { "v": [0, 1, 2], "color": "#FF0000", "faceNormal": true, "rectoVerso": true,
+            "texture": { "ref": "m0", "uv": [[0,0],[1,0],[0,1]], "orientation": 1 },
+            "emissionColor": "#FFE0A0", "emissionMap": "m0" }
         ],
-        "children": [ { "name": "window", "...": "..." } ]
+        "children": [ { "name": "window2", "...": "..." } ]
       }
     ]
   }
 }
 ```
+
+An optional entry is left out when it has its default value (in the DTOs: a null component, which the JSON library
+does not write). The `uv` of a texture are the texture coordinates (u, v) of the three vertices, in their order; a
+triangle may have them without a texture of its own (`ref` left out), for its emission map or the maps of its
+element.
 
 ### Versioning policy
 
@@ -155,8 +170,14 @@ at **1.0**:
 - The `generator` field (name and version of the program that wrote the file) is informational only and is
   never used to decide how to read.
 - The writer puts `format` and `version` as the **first two entries** of the object, so that a program can
-  recognize the file by looking at its first bytes without parsing it all (and gzip, if added later, wraps the
-  same content).
+  recognize the file by looking at its first bytes without parsing it all (a compressed file is the same
+  content wrapped in gzip, see [section 11](#11-open-questions-and-decisions)).
+- **Compression** is not part of the format: a gzip file holds the same JSON text, with the same version. The
+  reader recognizes it by its first two bytes (`1F 8B`, the gzip signature), whatever the extension, and
+  decompresses it on the fly; the writer compresses on request only (`SaveOptions`, or a name ending in
+  `.av3d.gz`), so that by default a file stays a readable text.
+- **Vertex normals** are always written. A reader accepts a vertex without a normal (a file written by hand or
+  converted by another tool): when an element has none, it calls `calculateNormals()` for it.
 - Every released version of the format is described in this document, with its changes.
 
 ### Reading and rewriting older files
@@ -208,12 +229,15 @@ A new package tree, `com.aventura.io`, in the new module only:
 com.aventura.io
 ├── ModelReader / ModelWriter            interfaces: read(InputStream | Path) -> ModelDocument, write(ModelDocument | World, ...)
 ├── ModelDocument                        result of a read: the World + source file, source version, generator, warnings
-├── SaveOptions / UpgradePolicy          ASK | UPGRADE | REFUSE, keepBackup; UpgradeConfirmation callback
-├── ModelFormats                         registry by file extension (".av3d" now, ".obj" later)
-├── ModelIOException                     checked exception for malformed or unsupported files
+├── FormatVersion                        major.minor, parsed, ordered (a record)
+├── SaveOptions / UpgradePolicy          ASK | UPGRADE | REFUSE, keepBackup, compress; UpgradeConfirmation callback
+├── ModelFormats                         registry by file extension (".av3d" now, ".obj" later) (step 9)
+├── ModelIOException                     checked, extends IOException: a broken file is an I/O failure
+│   └── ModelUpgradeRefusedException     a rewrite in another version refused, the file untouched
 └── json
+    ├── Av3dFormat                       signature, version 1.0, extensions
     ├── JsonModelReader / JsonModelWriter
-    └── dto                              WorldDto, ElementDto, VertexDto, TriangleDto, TextureDto ...
+    └── dto                              ModelFileDto, WorldDto, MapDto, ElementDto, VertexDto, TriangleDto, TextureDto ... (records)
 ```
 
 Principles:
@@ -293,8 +317,9 @@ Whatever the option:
   Its version is the one of the reactor, inherited from the parent `pom.xml` like the other modules.
 - The engine must not reference `com.aventura.io`: the dependency goes one way only. A test of the engine
   that fails to compile without the I/O module would be a sign of a leak.
-- The demos that load a file (for example a `SceneViewer` menu "Open...") would need the I/O artifact, so
-  they belong in the I/O module (or in a separate demo module), not in the engine's `demo` package.
+- The demos that load a file (for example a `SceneViewer` menu "Open...") need the I/O artifact, so they never
+  go into the engine. **Decided (December 2026):** they live in `aventura-demos`, which depends on `aventura-io`
+  (demos → io → engine); see [section 11](#11-open-questions-and-decisions).
 - Continuous checks: `mvn test` at the root must keep passing with the I/O module absent.
 
 **JSON library.** Gson (a single jar, apart from the small `error_prone_annotations` jar it has declared since
@@ -325,7 +350,7 @@ No class of the engine gets a dependency on the I/O module or on JSON.
 Each step ends with `mvn test` green (engine, and I/O module once it exists).
 
 1. **Baseline.** Run `mvn test` on the engine and check it is green before starting.
-2. **Freeze the format** for phase 1: review [section 4](#4-the-aventura-json-format) and the remaining open
+2. **Done (December 2026).** **Freeze the format** for phase 1: review [section 4](#4-the-aventura-json-format) and the remaining open
    questions of [section 11](#11-open-questions-and-decisions) (compression, normals, demo location).
 3. **Done (December 2026).** **Engine prerequisites** ([section 7](#7-changes-required-in-the-engine)): the local matrix getter, and the
    texture source information. One small commit each, with unit tests.
@@ -333,13 +358,14 @@ Each step ends with `mvn test` green (engine, and I/O module once it exists).
    `aventura-io/pom.xml` (parent `aventura-parent`, depends on `aventura-engine` and on the JSON library, JUnit 4 in
    `test` scope), listed in the `<modules>` of the parent, the empty `com.aventura.io` packages, a first test that
    proves the engine is on the classpath.
-5. **DTOs and interfaces**: `ModelReader`, `ModelWriter`, `ModelIOException`, the DTO classes.
+5. **Done (December 2026).** **DTOs and interfaces**: `ModelReader`, `ModelWriter`, `ModelIOException`, the DTO classes.
 6. **Writer for phase 1**: element tree, local matrices, vertices, normals, triangles, colors, textures table.
 7. **Reader for phase 1**: the reverse, including the validation of [section 10](#10-errors-and-validation).
 8. **Round-trip tests** ([section 9](#9-testing-strategy)).
 9. **Facade and demo**: `ModelFiles.load(path)` (returns a `ModelDocument`), `ModelFiles.save(document, path,
    options)` and `ModelFiles.save(world, path)` for a new world, and a small program that loads a saved scene
-   and renders it (checked by eye, like the other visual programs). The demo also shows the upgrade
+   and renders it (checked by eye, like the other visual programs): *Open...* and *Save...* in the `SceneViewer`
+   of `aventura-demos`, which then depends on `aventura-io`. The demo also shows the upgrade
    confirmation of [Versioning policy](#versioning-policy).
 10. **Documentation**: update `README.md` (build, usage), [DESIGN.md](DESIGN.md) (package table, the
     "Assets" line of the limitations, the roadmap item "Model import OBJ"), and mark the BACKLOG item.
@@ -426,14 +452,29 @@ reader. A cycle cannot occur since the tree is written as nested objects.
 - "**Aventura 3D**" is the name of the product (documentation, window titles). The code keeps the name
   Aventura: the Maven coordinates (`com.aventura:aventura`, `com.aventura:aventura-io`) and the packages
   (`com.aventura`, `com.aventura.io`) do not change.
+- **Compression (decided December 2026): optional gzip, from phase 1.** `java.util.zip` is in the JDK, so it
+  costs no dependency and a few lines, and a JSON full of floats compresses well (a `Trellis` landscape, or the
+  36,000 triangles of `GearboxShowcase`, would otherwise make files of several MB). The reader detects gzip by its
+  first two bytes (`1F 8B`), not by the extension; the writer compresses only on request (`SaveOptions`, or a name
+  ending in `.av3d.gz`), so that a file stays a readable text by default. Gzip is only a wrapper: the format inside
+  and its version are the same.
+- **Normals (decided December 2026): always written, recomputed only when absent.** The normals cannot always be
+  computed back: the shapes of `GearboxShowcase` give exact normals with their vertices, and `calculateNormals()`
+  would give averaged ones, which change the image (sharp edges, smooth shading). Storing them makes the round trip
+  exact, which is the oracle of the tests ([section 9](#9-testing-strategy)). The `faceNormal` flag of the
+  triangles is written too. A file without normals (written by hand, converted by another tool) is still read: the
+  reader calls `calculateNormals()` for each element that has none. The extra size (about half of the data of the
+  vertices) is mostly absorbed by gzip, and removed for the built-in shapes by phase 2.
+- **The demos that open a file (decided December 2026): in `aventura-demos`, which depends on `aventura-io`.**
+  The `SceneViewer` (in the tests of `aventura-demos`) gets *Open...* and *Save...*; the scenes of the demos
+  (`TempleRuins`, `StarshipInterior`, `GearboxShowcase`) can be saved as `.av3d` files and serve as round-trip
+  cases (deep trees, textures, maps). `mvn exec:java` works as for the other demos, and the dependencies go one
+  way: demos → io → engine. The price: the demos jar brings Gson with it; the engine stays free of any
+  dependency, which is the rule that matters. (Rejected: a `ModelViewer` in the tests of `aventura-io`, a second
+  place for demos with its own `exec` set-up.)
 
 **Still open**
 
 - **glTF 2.0 and OBJ, in which order?** The earlier analysis of the geometry module recommended glTF as *the* standard format. The decision taken here is that the Aventura format comes first (it holds everything), and that glTF and OBJ come in phase 4. Proposal: OBJ first (a day of work, a good test of the reader/writer registry with a second format), then glTF (`.glb` first, since it is a single file; `.gltf` with external textures follows the same relative-path rule as `.av3d`). To be confirmed when phase 1 is done.
-- **Compression.** Large landscapes (`Trellis`) make big files; optional gzip on write, detected on read
-  (for example `.av3d.gz`).
-- **Normals.** Always store them (exact round trip, larger file), or recompute on load when absent? The
-  plan stores them, and the reader accepts files without them by calling `calculateNormals()`.
 - **Ids.** `Element` ids are assigned by a static counter and are not stable between runs; they are not
   written, and the names (with the id suffix the constructor adds) are written as plain text.
-- **Where the demos that open a file live** (I/O module or a separate demo module).
