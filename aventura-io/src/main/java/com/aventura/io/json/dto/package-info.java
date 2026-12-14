@@ -24,11 +24,19 @@
  * ------------------------------------------------------------------------------
  */
 /**
- * The DTOs (data transfer objects) of the Aventura format: one small record per object of the JSON file, which the
- * JSON library fills on read and turns into text on write. They hold the file as it is written, with indices,
- * identifiers and colors as text; a mapper converts them to and from the classes of the engine.
+ * The DTOs of the Aventura format. A DTO, a <b>Data Transfer Object</b>, is an object that only carries data across a
+ * boundary (here between the {@code .av3d} file and the engine), with no behavior of its own.
  * <p>
- * Why not let the JSON library write the engine classes directly? Their fields are not the file: an Element holds
+ * One small record per object of the JSON file, which the JSON library fills on read and turns into text on write.
+ * The DTOs hold the file as it is written, with indices, identifiers and colors as text; a mapper converts them to and
+ * from the classes of the engine:
+ * <pre>
+ *   .av3d file (JSON text)  &lt;-- Gson --&gt;  DTOs (these records)  &lt;-- mapper --&gt;  World, Element, Triangle...
+ * </pre>
+ * The mapper of the writer is {@code ModelToDto}; the one of the reader is its reverse. The principle, what it buys
+ * and what it costs: docs/MODEL_FILE_IO.md, section 5, "DTOs (Data Transfer Objects)".
+ * <p>
+ * Why DTOs, rather than let the JSON library write the engine classes directly? Their fields are not the file: an Element holds
  * derived data (the accumulated matrix, the projected vertices), references shared between objects (a Vertex used by
  * several triangles, a Texture by several elements), and its fields change with the engine. The DTOs keep the file
  * independent of the engine: the engine knows nothing of JSON, and the format changes only when the DTOs do.
