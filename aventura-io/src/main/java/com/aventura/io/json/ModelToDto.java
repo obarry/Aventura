@@ -197,9 +197,13 @@ final class ModelToDto {
 				mapId(t.getEmissionMap(), where + ", emission map"));
 	}
 
-	/** The texture coordinates of a vertex: the engine reads only x and y (u and v) of their Vector4 */
+	/**
+	 * The texture coordinates of a vertex: (u, v), or (u, v, w) when w is not 1. The engine interpolates them as
+	 * homogeneous coordinates (u, v, w), and reads the texture at (u / w, v / w); FanMesh gives the summit of a cone or
+	 * a pyramid a tiny w, so that the texture does not shrink towards the summit. z is not used.
+	 */
 	private static float[] uv(Vector4 t) {
-		return new float[] { t.getX(), t.getY() };
+		return t.getW() == 1 ? new float[] { t.getX(), t.getY() } : new float[] { t.getX(), t.getY(), t.getW() };
 	}
 
 	/**

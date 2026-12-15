@@ -511,8 +511,14 @@ the file format, the architecture and the step-by-step plan are in [MODEL_FILE_I
   be a third module of it (see [MODEL_FILE_IO.md §6](MODEL_FILE_IO.md#6-maven-structure-a-separate-build-target)).
   **Done (December 2026):** the module exists, with the reader and the writer of phase 1 (`JsonModelReader`,
   `JsonModelWriter`): a World written, read back and written again gives the same text, and renders the same image
-  pixel for pixel. Still to do: the facade, the registry of the formats and the *Open...* / *Save...* of the
-  `SceneViewer` (MODEL_FILE_IO.md, steps 9 and 10), then phases 2 to 4.
+  pixel for pixel; the facade `ModelFiles`, the registry `ModelFormats`, and a *File* menu in the `SceneViewer`
+  (*Open model...*, *Save model...*). 14 of the 20 scenes of the documentation are saved and render the same image
+  (MODEL_FILE_IO.md §3). Still to do: the documentation (step 10), then phases 2 to 4.
+- **Textures computed texel by texel in a model file.** A model file refers to its textures by the path of their
+  image, so a texture computed by the program (the foliage of `TempleRuins`, the studio of the metals, the paint of
+  `GearboxShowcase`) cannot be saved, and the `World` that uses it is refused. Ideas: an option of the writer that
+  writes such a texture as a PNG next to the model (`textures/foliage.png`) and refers to it; or a texture that
+  remembers how it was computed (a generator and its parameters, as the shapes of phase 2).
 - **Small engine changes needed first** ([§7](MODEL_FILE_IO.md#7-changes-required-in-the-engine)): a getter for the
   local model matrix of an `Element` (`getTransformation()` returns the accumulated one), and a `Texture` that
   remembers its source file and orientation arguments (it keeps only its texels today). Phase 2 also needs getters

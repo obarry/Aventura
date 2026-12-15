@@ -315,8 +315,14 @@ public class TestJsonRoundTrip {
 			assertSameMap(ot.getTexture(), rt.getTexture());
 			assertEquals(where, ot.hasTextureCoordinates(), rt.hasTextureCoordinates());
 			if (ot.hasTextureCoordinates()) {
-				assertEquals(where, ot.getTexVec3().getX(), rt.getTexVec3().getX(), 0f);
-				assertEquals(where, ot.getTexVec3().getY(), rt.getTexVec3().getY(), 0f);
+				// The three homogeneous texture coordinates (u, v, w), to the bit
+				Vector4[] o3 = { ot.getTexVec1(), ot.getTexVec2(), ot.getTexVec3() };
+				Vector4[] r3 = { rt.getTexVec1(), rt.getTexVec2(), rt.getTexVec3() };
+				for (int k = 0; k < 3; k++) {
+					assertEquals(where, o3[k].getX(), r3[k].getX(), 0f);
+					assertEquals(where, o3[k].getY(), r3[k].getY(), 0f);
+					assertEquals(where, o3[k].getW(), r3[k].getW(), 0f);
+				}
 			}
 			assertEquals(where, ot.getTextureOrientation(), rt.getTextureOrientation());
 		}

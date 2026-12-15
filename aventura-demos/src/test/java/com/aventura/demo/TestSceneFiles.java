@@ -1,0 +1,143 @@
+/*
+ * ------------------------------------------------------------------------------
+ * MIT License
+ *
+ * Copyright (c) 2016-2026 Olivier BARRY
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ * ------------------------------------------------------------------------------
+ */
+package com.aventura.demo;
+
+import static org.junit.Assert.*;
+
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Path;
+
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import com.aventura.io.ModelDocument;
+import com.aventura.io.ModelFiles;
+import com.aventura.io.ModelIOException;
+import com.aventura.math.transform.Transformation;
+import com.aventura.math.transform.Translation;
+import com.aventura.math.vector.Vector3;
+import com.aventura.model.world.World;
+import com.aventura.model.world.shape.Box;
+
+/**
+ * Model files with the scenes of the demos (the aventura-io module, as the SceneViewer uses it): a scene of the
+ * documentation saved and opened again renders the same image, pixel for pixel; a scene with a computed texture is
+ * refused; a model opened is seen whole by the camera of SceneViewer.fileScene().
+ */
+public class TestSceneFiles {
+
+	@Rule
+	public TemporaryFolder temp = new TemporaryFolder();
+
+	/** The image of a scene, whole (without the crop of the documentation) */
+	private static BufferedImage render(DemoScene s, World world) {
+		return new DemoScene(world, s.getLighting(), s.getEye(), s.getPoi(), s.getRenderContext(), s.getPerspective())
+				.render();
+	}
+
+	private static int differentPixels(BufferedImage a, BufferedImage b) {
+		int different = 0;
+		for (int y = 0; y < a.getHeight(); y++) {
+			for (int x = 0; x < a.getWidth(); x++) {
+				if (a.getRGB(x, y) != b.getRGB(x, y)) different++;
+			}
+		}
+		return different;
+	}
+
+	@Test
+	public void testDocumentationScenesRoundTrip() throws IOException {
+		// Scenes quick to render: lights and shadows, textures from files, a tree of Elements, the shapes of the cookbook
+		for (String name : new String[] { "spotlights.jpg", "point_shadows.jpg", "cookbook_gallery.png", "urbanscape_street.jpg" }) {
+			DemoScene scene = DocumentationImages.scenes().get(name).get();
+			Path file = temp.getRoot().toPath().resolve(SceneViewer.sceneName(name) + ".av3d");
+			ModelFiles.save(scene.getWorld(), file);
+			ModelDocument read = ModelFiles.load(file);
+			assertTrue(name + " " + read.getWarnings(), read.getWarnings().isEmpty());
+			assertEquals(name, 0, differentPixels(render(scene, scene.getWorld()), render(scene, read.getWorld())));
+		}
+	}
+
+	@Test
+	public void testComputedTextureRefused() throws IOException {
+		// The studio of the metals is a texture computed texel by texel: it has no image file to refer to
+		DemoScene metals = DocumentationImages.scenes().get("metals.jpg").get();
+		try {
+			ModelFiles.save(metals.getWorld(), temp.getRoot().toPath().resolve("metals.av3d"));
+			fail("a computed texture cannot be saved");
+		} catch (ModelIOException expected) {
+			assertTrue(expected.getMessage(), expected.getMessage().contains("texel by texel"));
+		}
+	}
+
+	@Test
+	public void testFileLightingIsTheSunOfUrbanScape() throws IOException {
+		// A model holds no light (format 1.0): opened, it gets fileLighting(), the sun of UrbanScape with its 2000 pixel,
+		// filtered shadow map. The street read back, under that lighting, is the original image, shadows included.
+		DemoScene scene = DocumentationImages.scenes().get("urbanscape_street.jpg").get();
+		Path file = temp.getRoot().toPath().resolve("street.av3d");
+		ModelFiles.save(scene.getWorld(), file);
+		World read = ModelFiles.load(file).getWorld();
+		BufferedImage original = scene.render();
+		BufferedImage opened = new DemoScene(read, SceneViewer.fileLighting(), scene.getEye(), scene.getPoi(),
+				scene.getRenderContext(), scene.getPerspective()).render();
+		assertEquals(0, differentPixels(original, opened));
+	}
+
+	@Test
+	public void testBoundingBox() {
+		World world = new World();
+		Box box = new Box(2, 4, 6); // centered on its origin
+		box.setTransformation(new Transformation(new Translation(new Vector3(10, 0, 0))));
+		world.addElement(box);
+		world.build();
+		float[] b = SceneViewer.boundingBox(world);
+		assertArrayEquals(new float[] { 9, -2, -3, 11, 2, 3 }, b, 1e-5f);
+		assertTrue(Float.isNaN(SceneViewer.boundingBox(new World())[0]));
+	}
+
+	@Test
+	public void testFileSceneSeesTheWholeModel() throws IOException {
+		DemoScene scene = DocumentationImages.scenes().get("cookbook_gallery.png").get();
+		Path file = temp.getRoot().toPath().resolve("gallery.av3d");
+		ModelFiles.save(scene.getWorld(), file);
+		BufferedImage image = SceneViewer.fileScene(ModelFiles.load(file).getWorld()).render();
+		assertEquals(800, image.getWidth());
+		assertEquals(450, image.getHeight());
+		int background = image.getRGB(0, 0), drawn = 0, onTheBorder = 0;
+		for (int y = 0; y < image.getHeight(); y++) {
+			for (int x = 0; x < image.getWidth(); x++) {
+				if (image.getRGB(x, y) == background) continue;
+				drawn++;
+				if (x == 0 || y == 0 || x == image.getWidth() - 1 || y == image.getHeight() - 1) onTheBorder++;
+			}
+		}
+		assertTrue("the model is in view (" + drawn + " pixels)", drawn > image.getWidth() * image.getHeight() / 50);
+		assertEquals("the model is whole, not cut by the border of the image", 0, onTheBorder);
+	}
+}

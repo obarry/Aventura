@@ -30,7 +30,10 @@ package com.aventura.io.json.dto;
  * texture of its own: its emission map, or the maps of its Element, are read at these coordinates.
  *
  * @param ref         the texture, by its identifier in the maps of the World; optional
- * @param uv          the texture coordinates of the three vertices, in the order of the vertices: three pairs (u, v)
+ * @param uv          the texture coordinates of the three vertices, in the order of the vertices: (u, v), or
+ *                    (u, v, w) when w is not 1. The engine interpolates homogeneous coordinates and reads the
+ *                    texture at (u / w, v / w): a tiny w at the summit of a cone (FanMesh) keeps its texture from
+ *                    shrinking there
  * @param orientation the texture orientation of the triangle (Triangle.getTextureOrientation()); optional, 0 by
  *                    default
  */
