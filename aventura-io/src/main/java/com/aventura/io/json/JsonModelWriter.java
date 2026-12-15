@@ -31,6 +31,7 @@ import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.zip.GZIPOutputStream;
@@ -75,6 +76,11 @@ public class JsonModelWriter implements ModelWriter {
 	@Override
 	public void write(ModelDocument document, Path file, SaveOptions options) throws IOException {
 		Path target = file.toAbsolutePath().normalize();
+		if (!Files.isDirectory(target.getParent())) {
+			// Said plainly: otherwise the error would name the temporary file
+			throw new NoSuchFileException(target.getParent().toString(), null,
+					"the folder of the model file does not exist");
+		}
 		boolean rewrite = isRewriteInAnotherVersion(document, target);
 		if (rewrite) checkUpgrade(target, document.getSourceVersion(), options);
 

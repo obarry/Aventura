@@ -278,6 +278,18 @@ public class TestJsonModelWriter {
 				out.toString(StandardCharsets.UTF_8).replaceAll("(parent|square)[0-9]+", "$1"));
 	}
 
+	@Test
+	public void testFolderMissing() throws IOException {
+		Path file = temp.getRoot().toPath().resolve("missing/square.av3d");
+		try {
+			writer.write(square(), file, new SaveOptions());
+			fail("the folder does not exist");
+		} catch (java.nio.file.NoSuchFileException expected) {
+			// The message names the folder, not a temporary file
+			assertEquals(file.getParent().toString(), expected.getFile());
+		}
+	}
+
 	// --- Upgrade policy: a document read in format 0.9, saved over its own file ---
 
 	private Path oldFile() throws IOException {
