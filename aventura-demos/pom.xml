@@ -32,6 +32,13 @@
       <groupId>com.aventura</groupId>
       <artifactId>aventura-engine</artifactId>
     </dependency>
+    <!-- The model files (.av3d), for the File menu of the SceneViewer, in the tests for now: the jar of the demos
+         does not bring the I/O module nor Gson. The engine itself never depends on aventura-io. -->
+    <dependency>
+      <groupId>com.aventura</groupId>
+      <artifactId>aventura-io</artifactId>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>junit</groupId>
       <artifactId>junit</artifactId>

@@ -36,7 +36,8 @@ atmosphere and visible lights already in place).
 **Non-goals (for the first iterations)**
 
 - Saving the rendering configuration (`RenderContext`, `PerspectiveContext`): these describe how to draw,
-  not what to draw.
+  not what to draw. For the `PerspectiveContext`, the line is to be discussed with the camera of phase 3 (see
+  [section 11](#11-open-questions-and-decisions)).
 - Importing arbitrary third-party scenes (FBX, ...). OBJ and glTF 2.0 are the possible later additions, see
   [section 3](#3-scope-and-phases).
 - Streaming or very large models: the file is read and written as a whole.
@@ -77,6 +78,18 @@ The format is designed in layers, so that each phase is useful on its own.
 
 Raw geometry is the safe baseline (phase 1); the parameters of the shapes are an optimization of file size
 and readability (phase 2).
+
+**What phase 1 keeps, measured on the scenes of the documentation** (December 2026, `DocumentationImages.scenes()`,
+each scene saved, read back and rendered again from the same camera, with the same lights): of the 20 scenes, **14
+are saved and render the same image, pixel for pixel**, from a few KB to 3.5 MB per file (the fractal landscapes,
+uncompressed). What phase 1 does not keep:
+
+| Not kept | Effect | When |
+|---|---|---|
+| The **atmosphere** of the `World` (haze, fogs) | Written without it, silently in the library; the `SceneViewer` says so when it saves. The 5 scenes with an atmosphere render the same image once it is taken away | Phase 3 |
+| The **camera** and the **lights** | Not part of the `World`: a model opened in the `SceneViewer` gets a default lighting (`fileLighting()`: the sun of `UrbanScape`, with its 2000 pixel, filtered shadow map) and a camera that sees it whole. The settings of the lights matter as much as their direction: with the default map of the engine (1000 pixels, hard), the shadows of a model opened showed steps that the original did not have | Phase 3 |
+| The **class** of the shapes | A `Sphere` is read back as a plain `Element` with the same geometry: same image, but it cannot be rebuilt (`rebuild()` would empty it) | Phase 2 |
+| A **texture computed texel by texel** (the foliage of `TempleRuins`, the studio of the metals) | Refused with a message that names the element and the map: no image file to refer to. 6 scenes are refused | Open: save the image first, or embed it |
 
 ---
 
@@ -151,7 +164,10 @@ describes every entry, its default and whether it is optional:
 An optional entry is left out when it has its default value (in the DTOs: a null component, which the JSON library
 does not write). The `uv` of a texture are the texture coordinates (u, v) of the three vertices, in their order; a
 triangle may have them without a texture of its own (`ref` left out), for its emission map or the maps of its
-element.
+element. A coordinate is `[u, v]`, or `[u, v, w]` when `w` is not 1: the engine interpolates **homogeneous**
+texture coordinates (u, v, w) and reads the texture at (u / w, v / w), and `FanMesh` gives the summit of a cone or a
+pyramid a tiny `w`, so that the texture does not shrink towards the summit. (Found by the round trip of the
+`AventuraDemo` scene: with (u, v) only, its cones and pyramid were textured differently.)
 
 ### Versioning policy
 
@@ -234,7 +250,8 @@ com.aventura.io
 ├── ModelDocument                        result of a read: the World + source file, source version, generator, warnings
 ├── FormatVersion                        major.minor, parsed, ordered (a record)
 ├── SaveOptions / UpgradePolicy          ASK | UPGRADE | REFUSE, keepBackup, compress; UpgradeConfirmation callback
-├── ModelFormats                         registry by file extension (".av3d" now, ".obj" later) (step 9)
+├── ModelFiles                           the facade: load(path), save(document | world, path, options)
+├── ModelFormats                         registry by file extension (".av3d" now, ".obj" later)
 ├── ModelIOException                     checked, extends IOException: a broken file is an I/O failure
 │   └── ModelUpgradeRefusedException     a rewrite in another version refused, the file untouched
 └── json
@@ -428,7 +445,9 @@ Whatever the option:
   that fails to compile without the I/O module would be a sign of a leak.
 - The demos that load a file (for example a `SceneViewer` menu "Open...") need the I/O artifact, so they never
   go into the engine. **Decided (December 2026):** they live in `aventura-demos`, which depends on `aventura-io`
-  (demos → io → engine); see [section 11](#11-open-questions-and-decisions).
+  (demos → io → engine); see [section 11](#11-open-questions-and-decisions). For now only the `SceneViewer`, in
+  the tests of `aventura-demos`, uses it: the dependency is in `test` scope, and the jar of the demos brings
+  neither the I/O module nor Gson.
 - Continuous checks: `mvn test` at the root must keep passing with the I/O module absent.
 
 **JSON library.** Gson (a single jar, apart from the small `error_prone_annotations` jar it has declared since
@@ -471,11 +490,15 @@ Each step ends with `mvn test` green (engine, and I/O module once it exists).
 6. **Done (December 2026).** **Writer for phase 1**: element tree, local matrices, vertices, normals, triangles, colors, textures table.
 7. **Done (December 2026).** **Reader for phase 1**: the reverse, including the validation of [section 10](#10-errors-and-validation).
 8. **Done (December 2026).** **Round-trip tests** ([section 9](#9-testing-strategy)).
-9. **Facade and demo**: `ModelFiles.load(path)` (returns a `ModelDocument`), `ModelFiles.save(document, path,
+9. **Done (December 2026).** **Facade and demo**: `ModelFiles.load(path)` (returns a `ModelDocument`), `ModelFiles.save(document, path,
    options)` and `ModelFiles.save(world, path)` for a new world, and a small program that loads a saved scene
    and renders it (checked by eye, like the other visual programs): *Open...* and *Save...* in the `SceneViewer`
    of `aventura-demos`, which then depends on `aventura-io`. The demo also shows the upgrade
-   confirmation of [Versioning policy](#versioning-policy).
+   confirmation of [Versioning policy](#versioning-policy). Done as a *File* menu in the `SceneViewer`: *Open
+   model...* (Ctrl+O) adds the model to the *Scene* menu, with a default lighting and a camera computed from its
+   bounding box (`SceneViewer.fileScene()`), and shows the warnings of the reader; *Save model...* (Ctrl+Shift+S)
+   saves the `World` of the scene shown, asks before an upgrade (a dialog) and keeps a `.bak`. `TestSceneFiles`
+   checks the round trip of scenes of the documentation, pixel for pixel.
 10. **Documentation**: update `README.md` (build, usage), [DESIGN.md](DESIGN.md) (package table, the
     "Assets" line of the limitations, the roadmap item "Model import OBJ"), and mark the BACKLOG item.
 11. **Phase 2**: shape getters, the `shape` entry, a type registry, tests that a shape written as parameters
@@ -597,13 +620,24 @@ older reader. A cycle cannot occur since the tree is written as nested objects.
   vertices) is mostly absorbed by gzip, and removed for the built-in shapes by phase 2.
 - **The demos that open a file (decided December 2026): in `aventura-demos`, which depends on `aventura-io`.**
   The `SceneViewer` (in the tests of `aventura-demos`) gets *Open...* and *Save...*; the scenes of the demos
-  (`TempleRuins`, `StarshipInterior`, `GearboxShowcase`) can be saved as `.av3d` files and serve as round-trip
-  cases (deep trees, textures, maps). `mvn exec:java` works as for the other demos, and the dependencies go one
-  way: demos → io → engine. The price: the demos jar brings Gson with it; the engine stays free of any
-  dependency, which is the rule that matters. (Rejected: a `ModelViewer` in the tests of `aventura-io`, a second
+  whose textures are image files can be saved as `.av3d` files and serve as round-trip cases (deep trees, textures,
+  maps; `TestSceneFiles`). The scenes with textures computed texel by texel (`TempleRuins`, the metals) are refused
+  for now (see [section 3](#3-scope-and-phases)). `mvn exec:java` works as for the other demos, and the dependencies go one
+  way: demos → io → engine. The price: the demos jar would bring Gson with it (for now the dependency is in
+  `test` scope, since only the `SceneViewer` uses it); the engine stays free of any dependency, which is the rule
+  that matters. (Rejected: a `ModelViewer` in the tests of `aventura-io`, a second
   place for demos with its own `exec` set-up.)
 
 **Still open**
+
+- **The perspective with the camera (phase 3)?** Section 1 leaves the `PerspectiveContext` out, as rendering
+  configuration ("how to draw"). But a camera without its field of view and its near and far planes does not give
+  the same view back: a model of `UrbanScape` opened in the `SceneViewer` (December 2026), with a near plane at a
+  tenth of the distance of the camera, lost the walls the camera came close to much sooner than the original scene,
+  whose near plane is at 1 (fixed since in `SceneViewer.fileScene()`: the near plane is in proportion to the size
+  of the model). Proposal, to be discussed: the camera of phase 3 holds its field of view and its near and far
+  planes (and the type of projection), while the size of the image in pixels stays the choice of the application,
+  which knows its window.
 
 - **glTF 2.0 and OBJ, in which order?** The earlier analysis of the geometry module recommended glTF as *the* standard format. The decision taken here is that the Aventura format comes first (it holds everything), and that glTF and OBJ come in phase 4. Proposal: OBJ first (a day of work, a good test of the reader/writer registry with a second format), then glTF (`.glb` first, since it is a single file; `.gltf` with external textures follows the same relative-path rule as `.av3d`). To be confirmed when phase 1 is done.
 - **Ids.** `Element` ids are assigned by a static counter and are not stable between runs; they are not

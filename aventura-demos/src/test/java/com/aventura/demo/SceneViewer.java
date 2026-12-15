@@ -11,9 +11,14 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.nio.file.Path;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -34,18 +39,32 @@ import javax.swing.JRadioButtonMenuItem;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
+import javax.swing.filechooser.FileNameExtensionFilter;
 
 import com.aventura.context.RenderContext.RenderingType;
 import com.aventura.context.RenderContext;
+import com.aventura.context.PerspectiveContext;
 import com.aventura.engine.RenderEngine;
+import com.aventura.io.FormatVersion;
+import com.aventura.io.ModelDocument;
+import com.aventura.io.ModelFiles;
+import com.aventura.io.ModelUpgradeRefusedException;
+import com.aventura.io.SaveOptions;
+import com.aventura.io.json.Av3dFormat;
+import com.aventura.math.vector.Matrix4;
 import com.aventura.math.vector.Vector3;
 import com.aventura.math.vector.Vector4;
 import com.aventura.model.atmosphere.Atmosphere;
 import com.aventura.model.camera.Camera;
+import com.aventura.model.light.AmbientLight;
 import com.aventura.model.light.DirectionalLight;
 import com.aventura.model.light.Lighting;
 import com.aventura.model.light.ShadowFilter;
 import com.aventura.model.light.ShadowingLight;
+import com.aventura.model.perspective.PerspectiveType;
+import com.aventura.model.world.Element;
+import com.aventura.model.world.Vertex;
+import com.aventura.model.world.World;
 import com.aventura.view.SwingView;
 
 /**
@@ -92,6 +111,12 @@ import com.aventura.view.SwingView;
  *   the light shafts of the sun (checked at the start if the scene's sun has some; it only shows when Light glow is on and the sun is in the field of view).
  *   Atmosphere fades the colors with the distance to the camera, towards the color of the air (haze) and in the fogs of the World (the volumes where the air is thick), for the scenes whose World has an Atmosphere; Haze and Fog switch each of these
  *   two branches (Atmosphere.setHaze(), setFog()) when the scene has one. View menu: back to the scene's camera (Ctrl+R), save the image shown (Ctrl+S).
+ * - File menu: open a model file (Ctrl+O), save the World of the scene shown as a model file (Ctrl+Shift+S), in the
+ *   Aventura format (.av3d, or .av3d.gz compressed), through the aventura-io module (ModelFiles). A model opened is added
+ *   to the Scene menu, under the name of its file. Format 1.0 holds the World only (its geometry, colors and maps): a
+ *   model opened gets a default lighting, and a camera that sees it whole (fileScene()); the atmosphere of a scene is
+ *   not saved (phase 3 of docs/MODEL_FILE_IO.md). Saving a model over its own file in another version of the format asks
+ *   first (the UpgradeConfirmation of the I/O module, as a dialog), and keeps a copy of the old file (.bak).
  *
  * Threads: the Swing thread (EDT) only records what the user asks for, in an immutable ViewState, and requests a
  * rendering. The rendering (and the loading of a scene, which may take a moment) is done by a single background
@@ -311,7 +336,10 @@ public class SceneViewer {
 	private static final String TITLE = "Aventura scenes";
 	private static final String[] TYPE_LABELS = { "Lines", "Monochrome", "Unlit", "Flat", "Shading" };
 
-	private final Map<String, Supplier<DemoScene>> scenes; // by scene name
+	// By scene name. Synchronized: the EDT adds the models opened while the rendering thread reads it.
+	private final Map<String, Supplier<DemoScene>> scenes;
+	// The scenes opened from a model file, by scene name: what a save needs to know (source file, version)
+	private final Map<String, ModelDocument> documents = new ConcurrentHashMap<>();
 	private final AtomicReference<ViewState> state;
 
 	// Rendering thread: one daemon thread, and a flag collapsing the requests made while it renders
@@ -340,12 +368,14 @@ public class SceneViewer {
 	private JFrame frame;
 	private JPanel panel;
 	private final Map<String, JRadioButtonMenuItem> sceneItems = new LinkedHashMap<>();
+	private JMenu sceneMenu;
+	private ButtonGroup sceneGroup;
 	private final Map<RenderingType, JRadioButtonMenuItem> typeItems = new LinkedHashMap<>();
 	private JCheckBoxMenuItem shadowsItem, softShadowsItem, texturesItem, landmarksItem, lightGlowItem, lightShaftsItem, atmosphereItem, hazeItem, fogItem;
 	private int lastX, lastY;
 
 	public SceneViewer(Map<String, Supplier<DemoScene>> scenesByImageName, String firstScene) {
-		this.scenes = new LinkedHashMap<>();
+		this.scenes = Collections.synchronizedMap(new LinkedHashMap<>());
 		scenesByImageName.forEach((image, scene) -> scenes.put(sceneName(image), scene));
 		if (!scenes.containsKey(firstScene)) {
 			throw new IllegalArgumentException("Unknown scene: " + firstScene + ", known scenes: " + scenes.keySet());
@@ -419,15 +449,23 @@ public class SceneViewer {
 	private JMenuBar createMenus() {
 		JMenuBar bar = new JMenuBar();
 
-		JMenu sceneMenu = new JMenu("Scene");
-		ButtonGroup sceneGroup = new ButtonGroup();
-		for (String name : scenes.keySet()) {
-			JRadioButtonMenuItem item = new JRadioButtonMenuItem(name);
-			// Also for the scene shown: back to its own camera and options
-			item.addActionListener(e -> update(s -> ViewState.of(name)));
-			sceneGroup.add(item);
-			sceneMenu.add(item);
-			sceneItems.put(name, item);
+		JMenu fileMenu = new JMenu("File");
+		JMenuItem open = new JMenuItem("Open model...");
+		open.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, KeyEvent.CTRL_DOWN_MASK));
+		open.addActionListener(e -> openModel());
+		JMenuItem saveModel = new JMenuItem("Save model...");
+		saveModel.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S, KeyEvent.CTRL_DOWN_MASK | KeyEvent.SHIFT_DOWN_MASK));
+		saveModel.addActionListener(e -> saveModel());
+		fileMenu.add(open);
+		fileMenu.add(saveModel);
+		bar.add(fileMenu);
+
+		sceneMenu = new JMenu("Scene");
+		sceneGroup = new ButtonGroup();
+		synchronized (scenes) {
+			for (String name : scenes.keySet()) {
+				addSceneItem(name);
+			}
 		}
 		bar.add(sceneMenu);
 
@@ -484,6 +522,16 @@ public class SceneViewer {
 		bar.add(viewMenu);
 
 		return bar;
+	}
+
+	/** Adds a scene to the Scene menu (EDT) */
+	private void addSceneItem(String name) {
+		JRadioButtonMenuItem item = new JRadioButtonMenuItem(name);
+		// Also for the scene shown: back to its own camera and options
+		item.addActionListener(e -> update(s -> ViewState.of(name)));
+		sceneGroup.add(item);
+		sceneMenu.add(item);
+		sceneItems.put(name, item);
 	}
 
 	/** Updates the menus from the current state (EDT) */
@@ -633,6 +681,194 @@ public class SceneViewer {
 			frame.pack();
 			frame.setLocationRelativeTo(null); // centered again, so that a larger window stays on the screen
 		});
+	}
+
+	// ***** Model files (the aventura-io module) *****
+
+	/** A file chooser of the model files, in the working directory */
+	private static JFileChooser modelChooser() {
+		JFileChooser chooser = new JFileChooser(new File("."));
+		chooser.setFileFilter(new FileNameExtensionFilter("Aventura 3D models (*.av3d, *.av3d.gz)", "av3d", "gz"));
+		return chooser;
+	}
+
+	/** Opens a model file (EDT): chosen here, read by the rendering thread, then added to the Scene menu and shown */
+	private void openModel() {
+		JFileChooser chooser = modelChooser();
+		if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+		Path file = chooser.getSelectedFile().toPath();
+		frame.setTitle(TITLE + " - opening " + file.getFileName() + "...");
+		renderThread.execute(() -> {
+			try {
+				ModelDocument document = ModelFiles.load(file);
+				SwingUtilities.invokeLater(() -> addModel(file, document));
+			} catch (IOException e) {
+				SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(frame, e.getMessage(), "Open failed",
+						JOptionPane.ERROR_MESSAGE));
+			}
+		});
+	}
+
+	/** Adds a model read from a file to the Scene menu, and shows it (EDT) */
+	private void addModel(Path file, ModelDocument document) {
+		String name = file.getFileName().toString();
+		for (int i = 2; scenes.containsKey(name); i++) {
+			name = file.getFileName() + " (" + i + ")";
+		}
+		String sceneName = name;
+		documents.put(sceneName, document);
+		scenes.put(sceneName, () -> fileScene(document.getWorld()));
+		addSceneItem(sceneName);
+		update(s -> ViewState.of(sceneName));
+		if (!document.getWarnings().isEmpty()) {
+			List<String> warnings = document.getWarnings();
+			String text = String.join("\n", warnings.subList(0, Math.min(20, warnings.size())))
+					+ (warnings.size() > 20 ? "\n... and " + (warnings.size() - 20) + " more" : "");
+			JOptionPane.showMessageDialog(frame, text, file.getFileName() + ": read with warnings",
+					JOptionPane.WARNING_MESSAGE);
+		}
+	}
+
+	/** Saves the World of the scene shown as a model file (EDT): chosen here, written by the rendering thread */
+	private void saveModel() {
+		JFileChooser chooser = modelChooser();
+		String shown = state.get().scene;
+		chooser.setSelectedFile(new File(shown.endsWith(Av3dFormat.EXTENSION) || shown.endsWith(Av3dFormat.COMPRESSED_EXTENSION)
+				? shown : shown + Av3dFormat.EXTENSION));
+		if (chooser.showSaveDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+		File chosen = chooser.getSelectedFile();
+		String lower = chosen.getName().toLowerCase();
+		Path file = (lower.endsWith(Av3dFormat.EXTENSION) || lower.endsWith(Av3dFormat.COMPRESSED_EXTENSION) ? chosen
+				: new File(chosen.getPath() + Av3dFormat.EXTENSION)).toPath();
+		// The rendering thread owns the scene: it writes it between two images
+		renderThread.execute(() -> saveModel(file));
+	}
+
+	/** Rendering thread: writes the World of the scene loaded */
+	private void saveModel(Path file) {
+		String name = loadedScene;
+		World world = scene.getWorld();
+		ModelDocument document = documents.get(name);
+		SaveOptions options = new SaveOptions().upgradeConfirmation(this::confirmUpgrade).keepBackup(true);
+		try {
+			if (document != null) {
+				ModelFiles.save(document, file, options); // over its own file in another version: asks first
+			} else {
+				ModelFiles.save(world, file, options);
+			}
+			// From now on the scene comes from this file, in the current version of the format
+			documents.put(name, new ModelDocument(world, file.toAbsolutePath().normalize(), Av3dFormat.VERSION, null,
+					List.of()));
+			String note = world.getAtmosphere() == null ? null
+					: "The atmosphere of the scene (haze, fogs) is not saved: the format " + Av3dFormat.VERSION
+							+ " holds the World without it, nor the camera and the lights (phase 3).";
+			SwingUtilities.invokeLater(() -> {
+				frame.setTitle(TITLE + " - " + name + " - saved to " + file.getFileName());
+				if (note != null) JOptionPane.showMessageDialog(frame, note, "Saved", JOptionPane.INFORMATION_MESSAGE);
+			});
+		} catch (ModelUpgradeRefusedException e) {
+			SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(frame,
+					"Not saved: " + file.getFileName() + " is unchanged.", "Save", JOptionPane.INFORMATION_MESSAGE));
+		} catch (IOException | RuntimeException e) {
+			SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(frame, e.getMessage(), "Save failed",
+					JOptionPane.ERROR_MESSAGE));
+		}
+	}
+
+	/**
+	 * The UpgradeConfirmation of the saves: asked on the rendering thread, which writes the file, so the dialog is shown
+	 * on the EDT and the rendering thread waits for the answer.
+	 */
+	private boolean confirmUpgrade(Path file, FormatVersion fileVersion, FormatVersion currentVersion) {
+		String message = fileVersion.isOlderThan(currentVersion)
+				? file.getFileName() + " is in format " + fileVersion + ". Saving will convert it to " + currentVersion
+						+ ", and older programs may no longer read it.\nA copy of the old file is kept (.bak). Convert?"
+				: file.getFileName() + " is in format " + fileVersion + ", more recent than this program ("
+						+ currentVersion + "). Saving will drop what this program does not know.\n"
+						+ "A copy of the old file is kept (.bak). Save anyway?";
+		int[] answer = { JOptionPane.NO_OPTION };
+		try {
+			SwingUtilities.invokeAndWait(() -> answer[0] = JOptionPane.showConfirmDialog(frame, message,
+					"Rewrite in format " + currentVersion, JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE));
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return false;
+		} catch (InvocationTargetException e) {
+			return false;
+		}
+		return answer[0] == JOptionPane.YES_OPTION;
+	}
+
+	/**
+	 * A scene for a World read from a model file. The format 1.0 holds the World only: the scene gets a default
+	 * lighting (fileLighting()), the shading rendering with shadows, and a camera that sees the whole World, at a
+	 * distance in proportion to its size, looking at its center from the front left, above.
+	 *
+	 * @param world a World, not built (the geometry of a World read from a file is ready as it is)
+	 * @return the scene, 800 x 450 pixels
+	 */
+	static DemoScene fileScene(World world) {
+		float[] box = boundingBox(world);
+		float cx = (box[0] + box[3]) / 2, cy = (box[1] + box[4]) / 2, cz = (box[2] + box[5]) / 2;
+		float dx = box[3] - box[0], dy = box[4] - box[1], dz = box[5] - box[2];
+		float radius = (float) Math.sqrt(dx * dx + dy * dy + dz * dz) / 2;
+		if (!(radius > 0)) radius = 1; // an empty World, or a single point
+		// The view plane is 0.8 x 0.45 at a distance of 1 (12.7 degrees above and below the axis): at 5 radiuses, the
+		// sphere around the World fits in the height
+		float distance = 5 * radius;
+		Vector3 direction = new Vector3(-0.6f, -1f, 0.6f).normalize();
+		Vector4 poi = new Vector4(cx, cy, cz, 1);
+		Vector4 eye = new Vector4(cx + direction.getX() * distance, cy + direction.getY() * distance,
+				cz + direction.getZ() * distance, 1);
+		// The near plane in proportion to the size of the World, not to the distance of the camera: the camera can come
+		// close to a wall (mouse wheel) before the wall goes behind the near plane (a twentieth of the radius: 0.75 for
+		// the street of UrbanScape, whose own scene puts it at 1). The view plane is in proportion to the near distance,
+		// so that the field of view is the same at any scale. The far plane leaves room to move the camera back
+		// (4 times the distance), without stretching the depths too much (the precision of the Z-buffer).
+		float near = radius / 20;
+		PerspectiveContext perspective = new PerspectiveContext(800, 0.8f * near, 0.45f * near, near, 4 * distance,
+				PerspectiveType.FRUSTUM);
+		return new DemoScene(world, fileLighting(), eye, poi, RenderContext.RENDER_STANDARD_INTERPOLATE_SHADOWS,
+				perspective);
+	}
+
+	/**
+	 * The lighting of a model opened from a file, which holds no light in the format 1.0: the sun of UrbanScape, at
+	 * mid-height (45 degrees) from the front left, with an ambient light. Its shadow map is 2000 pixels wide and filtered
+	 * (PCF 3 x 3), as in UrbanScape: with the default map of the engine (1000 pixels, hard), the map covers the whole
+	 * World with texels twice as large, and the edges of the shadows show steps (the cornices of the buildings).
+	 */
+	static Lighting fileLighting() {
+		return new Lighting(UrbanScape.createSun(UrbanScape.SUN_HEADING, UrbanScape.SUN_ELEVATION, 0.75f),
+				new AmbientLight(0.3f), true);
+	}
+
+	/**
+	 * @return the box around every vertex of the World, in World coordinates: min x, y, z, then max x, y, z (NaN if the
+	 *         World has no vertex)
+	 */
+	static float[] boundingBox(World world) {
+		float[] box = { Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN };
+		for (Element e : world.getElements()) {
+			boundingBox(e, Matrix4.identity(), box);
+		}
+		return box;
+	}
+
+	private static void boundingBox(Element e, Matrix4 parent, float[] box) {
+		// The matrix from this Element to the World: the one of its parent, times its own (parent first)
+		Matrix4 matrix = parent.times(e.getLocalTransformation());
+		for (Vertex v : e.getVertices()) {
+			Vector4 p = matrix.times(v.getPos());
+			float[] c = { p.getX(), p.getY(), p.getZ() };
+			for (int i = 0; i < 3; i++) {
+				if (!(box[i] <= c[i])) box[i] = c[i]; // also replaces NaN, the box of nothing
+				if (!(box[i + 3] >= c[i])) box[i + 3] = c[i];
+			}
+		}
+		if (e.getSubElements() != null) {
+			for (Element child : e.getSubElements()) boundingBox(child, matrix, box);
+		}
 	}
 
 	/** Saves the image shown (EDT) */

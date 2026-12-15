@@ -229,8 +229,13 @@ final class DtoToModel {
 		if (tex != null) {
 			checkMapRef(tex.ref(), world, where + ", texture", "ref");
 			if (tex.uv() != null) {
-				if (tex.uv().length != 3) throw error(where + ", texture", "\"uv\" must give 3 pairs (u, v)");
-				for (float[] uv : tex.uv()) checkNumbers(uv, 2, where + ", texture", "uv");
+				if (tex.uv().length != 3) {
+					throw error(where + ", texture", "\"uv\" must give the coordinates of 3 vertices");
+				}
+				for (float[] uv : tex.uv()) {
+					// (u, v), or (u, v, w) for homogeneous coordinates
+					checkNumbers(uv, uv != null && uv.length == 3 ? 3 : 2, where + ", texture", "uv");
+				}
 			} else if (tex.ref() == null) {
 				throw error(where + ", texture", "neither a \"ref\" nor texture coordinates \"uv\"");
 			}
@@ -413,7 +418,10 @@ final class DtoToModel {
 		Triangle t = tex != null && tex.uv() == null ? new Triangle(a, b, c, texture) : new Triangle(a, b, c);
 		if (tex != null && tex.uv() != null) {
 			Vector4[] uv = new Vector4[3];
-			for (int k = 0; k < 3; k++) uv[k] = new Vector4(tex.uv()[k][0], tex.uv()[k][1], 0, 1);
+			for (int k = 0; k < 3; k++) {
+				float[] q = tex.uv()[k]; // (u, v), or (u, v, w): the homogeneous coordinates of the engine
+				uv[k] = new Vector4(q[0], q[1], 0, q.length == 3 ? q[2] : 1);
+			}
 			if (texture != null) {
 				t.setTexture(texture, uv[0], uv[1], uv[2]);
 			} else {

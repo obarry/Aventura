@@ -63,6 +63,11 @@
         <artifactId>aventura-engine</artifactId>
         <version>${project.version}</version>
       </dependency>
+      <dependency>
+        <groupId>com.aventura</groupId>
+        <artifactId>aventura-io</artifactId>
+        <version>${project.version}</version>
+      </dependency>
       <!-- The JSON library of aventura-io only: the engine never depends on it -->
       <dependency>
         <groupId>com.google.code.gson</groupId>
