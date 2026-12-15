@@ -176,8 +176,11 @@ at **1.0**:
   reader recognizes it by its first two bytes (`1F 8B`, the gzip signature), whatever the extension, and
   decompresses it on the fly; the writer compresses on request only (`SaveOptions`, or a name ending in
   `.av3d.gz`), so that by default a file stays a readable text.
-- **Vertex normals** are always written. A reader accepts a vertex without a normal (a file written by hand or
-  converted by another tool): when an element has none, it calls `calculateNormals()` for it.
+- **Vertex normals** are always written (when the vertex has one). A reader accepts a vertex without a normal (a
+  file written by hand or converted by another tool): an element without any normal gets them computed (`calculateNormals()`), and so does,
+  with a warning, an element where a triangle shaded with the normals of its vertices (not `faceNormal`) uses a
+  vertex without normal. A vertex without normal that no such triangle uses is kept as it is (`ConeFrustum` keeps
+  an unused summit).
 - Every released version of the format is described in this document, with its changes.
 
 ### Reading and rewriting older files
@@ -238,6 +241,8 @@ com.aventura.io
     ├── Av3dFormat                       signature, version 1.0, extensions
     ├── JsonModelReader / JsonModelWriter
     ├── ModelToDto                       the mapper of the writer: World -> DTOs, table of the maps, relative paths
+    ├── DtoToModel                       the mapper of the reader: check the DTOs, load the maps, build the World
+    ├── UnknownEntries                   the entries the DTOs have no place for, reported as warnings
     ├── CompactJsonPrinter               readable and compact text: a vertex or a triangle per line
     ├── JsonColors                       "#RRGGBB" / "#RRGGBBAA"
     └── dto                              ModelFileDto, WorldDto, MapDto, ElementDto, VertexDto, TriangleDto, TextureDto ... (records)
@@ -258,6 +263,13 @@ Principles:
 - **The writer** walks the tree recursively. For each element it numbers its vertices in list order
   (`Element.getVertices()`), writes the **local** matrix, then the triangles with the index of each vertex
   (an identity map from `Vertex` to index), then the children.
+- **The reader** never returns a half-built `World`. `JsonModelReader` recognizes gzip by the first two bytes,
+  parses the JSON **strictly** (no comments, no trailing comma: a file that is not valid JSON is refused, not
+  guessed; a byte order mark left by a text editor is accepted), checks the head (signature, version), reports the
+  entries the DTOs have no place for as warnings (`UnknownEntries`: a field of a newer minor version, or a typo such
+  as `colour`), and lets the JSON library fill the DTOs. `DtoToModel` then works in **three passes**: (1) check the
+  DTOs, every index, number, color, wrap mode and map identifier, before anything is built or loaded; (2) load the
+  images of the table of the maps; (3) build the `World`.
 - **The reader** creates a plain `Element` for each entry (raw geometry needs no shape class), restores the
   name, color, specular data and matrix with the public setters, adds the vertices with `addVertex()`
   (or `createVertex()`), the triangles with `addTriangle()` (setting texture, texture vectors and
@@ -457,8 +469,8 @@ Each step ends with `mvn test` green (engine, and I/O module once it exists).
    proves the engine is on the classpath.
 5. **Done (December 2026).** **DTOs and interfaces**: `ModelReader`, `ModelWriter`, `ModelIOException`, the DTO classes.
 6. **Done (December 2026).** **Writer for phase 1**: element tree, local matrices, vertices, normals, triangles, colors, textures table.
-7. **Reader for phase 1**: the reverse, including the validation of [section 10](#10-errors-and-validation).
-8. **Round-trip tests** ([section 9](#9-testing-strategy)).
+7. **Done (December 2026).** **Reader for phase 1**: the reverse, including the validation of [section 10](#10-errors-and-validation).
+8. **Done (December 2026).** **Round-trip tests** ([section 9](#9-testing-strategy)).
 9. **Facade and demo**: `ModelFiles.load(path)` (returns a `ModelDocument`), `ModelFiles.save(document, path,
    options)` and `ModelFiles.save(world, path)` for a new world, and a small program that loads a saved scene
    and renders it (checked by eye, like the other visual programs): *Open...* and *Save...* in the `SceneViewer`
@@ -475,7 +487,12 @@ Each step ends with `mvn test` green (engine, and I/O module once it exists).
 
 ## 9. Testing strategy
 
-Unit tests only (JUnit 4, headless, as everywhere in the project):
+Unit tests only (JUnit 4, headless, as everywhere in the project). *Implemented (December 2026)*: the round trips
+in `TestJsonRoundTrip` (a world that uses every entry of the format, every built-in shape, the second write
+identical to the first, the render identical pixel for pixel, a folder moved with its textures), the reader in
+`TestJsonModelReader` (files written by hand, every refusal and warning), the writer in `TestJsonModelWriter`, the
+DTOs in `TestDtoJson`. The geometric round trip below is covered by the render comparison, which goes through the
+whole pipeline.
 
 - **Round trip, structural**: build a hierarchy with several levels, non-trivial matrices (scale, rotation,
   translation combined), colors and a textured triangle; write, read, and compare names, tree shape,
@@ -511,26 +528,38 @@ Unit tests only (JUnit 4, headless, as everywhere in the project):
 
 The reader throws `ModelIOException` (with the position in the file when the JSON library gives it) for:
 
-- malformed JSON, or a missing required field (`format`, `version`, `vertices` of an element...);
+- malformed JSON (parsed strictly: no comments, no trailing comma), a value of the wrong type (a text where a
+  number is expected), or a missing required field (`format`, `version`, `world`, `pos` of a vertex, `path` of a
+  map, `map` of a reflection...);
 - a missing or different `format` signature (the file is not an Aventura 3D model), a `version` that is not
   of the form `major.minor`, or a `major` newer than the reader supports (the message names the file's
   version and the versions the reader supports); see [Versioning policy](#versioning-policy);
 - a triangle index outside the vertex list, a matrix that does not have 16 numbers, a vertex without three
-  coordinates;
+  coordinates, a number that is not finite, a color that is not `#RRGGBB` or `#RRGGBBAA`, an unknown wrap mode, a
+  direction or orientation out of its values;
 - a reference to an unknown texture id, or a texture file that cannot be loaded from the path resolved against
   the model file (wrapping the engine's `TextureLoadException`; the message names the model file, the relative
   path and the resolved path);
 - an unknown shape `type` (phase 2).
+
+Every message starts with the file (or "the stream") and says where the problem is, the element given by its path
+from the root: `model.av3d: element 'building1' > 'window2', triangle 12: vertex index 40 out of range (0 to 35)`.
+
+The reader **warns** (`ModelDocument.getWarnings()`), without refusing the file, for: a file of a newer minor
+version; an entry the DTOs have no place for (with its path, `world.elements[0].colour`); an element whose normals
+had to be computed again because a triangle uses a vertex without normal.
 
 The **writer** throws `ModelUpgradeRefusedException` when the upgrade of an older (or newer-minor) file over
 itself is refused, and `ModelIOException` for a texture that has no source file (created programmatically),
 for a texture whose path cannot be made relative to the model file (for example another drive on Windows), for a
 texture read from a URL that is not a file (a jar, the network: a resource of the classpath is accepted when it is a
 file, as when the application runs from its classes), and for a value JSON cannot write (NaN, infinity); nothing is
-written silently with a path that would not read back, and a refused save leaves the file untouched.
+written silently with a path that would not read back, and a refused save leaves the file untouched. A model file
+whose folder does not exist is refused with a `NoSuchFileException` that names the folder (the writer does not
+create folders, as a "Save" usually does not).
 
-Unknown **extra** fields are ignored, so that a newer writer's optional additions do not break an older
-reader. A cycle cannot occur since the tree is written as nested objects.
+Unknown **extra** fields are ignored (with a warning), so that a newer writer's optional additions do not break an
+older reader. A cycle cannot occur since the tree is written as nested objects.
 
 ---
 
@@ -561,8 +590,10 @@ reader. A cycle cannot occur since the tree is written as nested objects.
   computed back: the shapes of `GearboxShowcase` give exact normals with their vertices, and `calculateNormals()`
   would give averaged ones, which change the image (sharp edges, smooth shading). Storing them makes the round trip
   exact, which is the oracle of the tests ([section 9](#9-testing-strategy)). The `faceNormal` flag of the
-  triangles is written too. A file without normals (written by hand, converted by another tool) is still read: the
-  reader calls `calculateNormals()` for each element that has none. The extra size (about half of the data of the
+  triangles is written too. A file without normals (written by hand, converted by another tool) is still read: an element without any normal gets them computed (`calculateNormals()`), and so does,
+  with a warning, an element where a triangle shaded with the normals of its vertices (not `faceNormal`) uses a
+  vertex without normal. A vertex without normal that no such triangle uses is kept as it is (`ConeFrustum` keeps
+  an unused summit). The extra size (about half of the data of the
   vertices) is mostly absorbed by gzip, and removed for the built-in shapes by phase 2.
 - **The demos that open a file (decided December 2026): in `aventura-demos`, which depends on `aventura-io`.**
   The `SceneViewer` (in the tests of `aventura-demos`) gets *Open...* and *Save...*; the scenes of the demos
