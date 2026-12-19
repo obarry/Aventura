@@ -52,6 +52,10 @@ import com.aventura.math.transform.Transformation;
 import com.aventura.math.transform.Translation;
 import com.aventura.math.vector.Vector3;
 import com.aventura.math.vector.Vector4;
+import com.aventura.model.atmosphere.Atmosphere;
+import com.aventura.model.atmosphere.Fog;
+import com.aventura.model.atmosphere.Haze;
+import com.aventura.model.atmosphere.SphericalFog;
 import com.aventura.model.camera.Camera;
 import com.aventura.model.light.AmbientLight;
 import com.aventura.model.light.DirectionalLight;
@@ -148,6 +152,15 @@ public class TestJsonRoundTrip {
 		sphere.addElement(box);
 		world.addElement(base);
 		world.addElement(new Element("empty"));
+
+		// An atmosphere with every entry: a linear haze of its own color, a fog in front of the base, a fog switched off
+		Atmosphere air = new Atmosphere(new Haze(30).setModel(Haze.Model.LINEAR).setStartDistance(2).setMaxFactor(0.8f)
+				.setColor(new Color(180, 190, 200)));
+		air.addFog(new SphericalFog(new Vector4(2, -1, 3, 1), 1.5f, 2).setColor(new Color(230, 230, 240)));
+		SphericalFog off = new SphericalFog(new Vector4(0, 0, 0, 1), 4);
+		off.setEnabled(false);
+		air.addFog(off);
+		world.setAtmosphere(air);
 		world.build(); // generates the shapes (a plain Element keeps its triangles when built)
 		return world;
 	}
@@ -185,6 +198,7 @@ public class TestJsonRoundTrip {
 		assertEquals(original.getColor(), read.getColor());
 		assertEquals(original.getBackgroundColor(), read.getBackgroundColor());
 		assertEquals(original.getBackgroundGradient().getHorizon(), read.getBackgroundGradient().getHorizon());
+		assertSameAtmosphere(original.getAtmosphere(), read.getAtmosphere());
 		assertEquals(original.getElements().size(), read.getElements().size());
 		for (int i = 0; i < original.getElements().size(); i++) {
 			assertSameElement(original.getElement(i), read.getElement(i));
@@ -240,6 +254,82 @@ public class TestJsonRoundTrip {
 		assertEquals(moved.resolve("texture/marble.png").toAbsolutePath(), read.getSourceFile().toPath());
 	}
 
+	/** Compares two atmospheres: the switches, the haze and the fogs, field by field */
+	static void assertSameAtmosphere(Atmosphere o, Atmosphere r) {
+		if (o == null) {
+			assertNull(r);
+			return;
+		}
+		assertEquals(o.isHaze(), r.isHaze());
+		assertEquals(o.isFog(), r.isFog());
+		Haze oh = o.getHaze(), rh = r.getHaze();
+		assertEquals(oh == null, rh == null);
+		if (oh != null) {
+			assertEquals(oh.isEnabled(), rh.isEnabled());
+			assertEquals(oh.getModel(), rh.getModel());
+			assertEquals(oh.getVisibility(), rh.getVisibility(), 0f);
+			assertEquals(oh.getStartDistance(), rh.getStartDistance(), 0f);
+			assertEquals(oh.getMaxFactor(), rh.getMaxFactor(), 0f);
+			assertEquals(oh.getColor(), rh.getColor());
+		}
+		assertEquals(o.getFogs().size(), r.getFogs().size());
+		for (int i = 0; i < o.getFogs().size(); i++) {
+			SphericalFog of = (SphericalFog) o.getFogs().get(i), rf = (SphericalFog) r.getFogs().get(i);
+			assertEquals(of.isEnabled(), rf.isEnabled());
+			assertEquals(of.getVisibility(), rf.getVisibility(), 0f);
+			assertEquals(of.getColor(), rf.getColor());
+			assertEquals(of.getRadius(), rf.getRadius(), 0f);
+			assertEquals(of.getCenter().getX(), rf.getCenter().getX(), 0f);
+			assertEquals(of.getCenter().getZ(), rf.getCenter().getZ(), 0f);
+		}
+	}
+
+	@Test
+	public void testAtmosphereSwitches() throws IOException {
+		// The switches of the branches, off while their effects are enabled: read back off, and on again when asked
+		World world = new World("switches");
+		Atmosphere air = new Atmosphere(new Haze(50));
+		air.addFog(new SphericalFog(new Vector4(0, 0, 0, 1), 3));
+		air.setHaze(false).setFog(false);
+		world.setAtmosphere(air);
+		Path file = temp.getRoot().toPath().resolve("switches.av3d");
+		writer.write(world, file, new SaveOptions());
+		Atmosphere read = reader.read(file).getWorld().getAtmosphere();
+		assertFalse(read.isHaze());
+		assertFalse(read.isFog());
+		read.setHaze(true).setFog(true);
+		assertTrue(read.isHaze());
+		assertTrue(read.isFog());
+	}
+
+	@Test
+	public void testUnknownFogRefused() throws IOException {
+		World world = new World();
+		world.setAtmosphere(new Atmosphere().addFog(new Fog() { // a kind of fog of the application
+			@Override
+			public Vector4 getBoundingCenter() {
+				return new Vector4(0, 0, 0, 1);
+			}
+
+			@Override
+			public float getBoundingRadius() {
+				return 1;
+			}
+
+			@Override
+			public double opticalDepth(double ox, double oy, double oz, double dx, double dy, double dz, double sMax) {
+				return 0;
+			}
+		}));
+		try {
+			writer.write(world, temp.getRoot().toPath().resolve("fog.av3d"), new SaveOptions());
+			fail("a kind of fog the format does not know");
+		} catch (com.aventura.io.ModelIOException expected) {
+			assertTrue(expected.getMessage(), expected.getMessage().contains("fog 0"));
+			assertTrue(expected.getMessage(), expected.getMessage().contains("SphericalFog"));
+		}
+	}
+
 	/** Renders a World off screen: lit with shadows, shaded per pixel, textured, with its reflections */
 	private static int[] render(World world) {
 		PerspectiveContext p = new PerspectiveContext(0.8f, 0.45f, 1, 100, PerspectiveType.FRUSTUM, 200);
@@ -247,7 +337,7 @@ public class TestJsonRoundTrip {
 		Lighting lighting = new Lighting(new DirectionalLight(new Vector3(-1, 1, -2)), new AmbientLight(0.2f), true);
 		ImageView view = new ImageView(p);
 		RenderEngine engine = new RenderEngine(world, lighting, camera,
-				new RenderContext(RenderContext.RENDER_STANDARD_INTERPOLATE_SHADOWS), p);
+				new RenderContext(RenderContext.RENDER_STANDARD_INTERPOLATE_SHADOWS).setAtmosphere(true), p);
 		engine.setView(view);
 		engine.render();
 		BufferedImage image = view.getImageView();

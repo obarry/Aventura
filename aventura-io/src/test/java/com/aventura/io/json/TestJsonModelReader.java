@@ -186,6 +186,24 @@ public class TestJsonModelReader {
 	}
 
 	@Test
+	public void testAtmosphereChecked() throws IOException {
+		String fog = "{ 'type': 'sphere', 'visibility': 5, 'center': [0, 0, 0], 'radius': 2 }";
+		String ok = "{ 'atmosphere': { 'haze': { 'visibility': 80 }, 'fogs': [ " + fog + " ] }, 'elements': [] }";
+		assertNotNull(reader.read(write("air.av3d", file("1.1", ok))).getWorld().getAtmosphere().getHaze());
+
+		assertContains(refused(file("1.1", ok.replace("'visibility': 80", "'visibility': 80, 'model': 'CUBIC'"))),
+				"world, atmosphere, haze: unknown model \"CUBIC\"");
+		assertContains(refused(file("1.1", ok.replace("'visibility': 80", "'visibility': 80, 'startDistance': 90"))),
+				"world, atmosphere, haze: The start distance must be in");
+		assertContains(refused(file("1.1", ok.replace("'sphere'", "'cloud'"))),
+				"world, atmosphere, fog 0: unknown kind of fog \"cloud\"");
+		assertContains(refused(file("1.1", ok.replace("'radius': 2", "'radius': 0"))),
+				"world, atmosphere, fog 0: The radius of a fog must be greater than 0");
+		assertContains(refused(file("1.1", ok.replace("'center': [0, 0, 0]", "'center': [0, 0]"))),
+				"\"center\" must have 3 numbers");
+	}
+
+	@Test
 	public void testNoNormalsComputed() throws IOException {
 		String element = TRIANGLE.replace(", 'normal': [0, 0, 1]", "");
 		ModelDocument doc = reader.read(write("flat.av3d", file("1.0", world(element))));

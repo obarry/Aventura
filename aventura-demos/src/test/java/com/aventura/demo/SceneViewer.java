@@ -113,9 +113,9 @@ import com.aventura.view.SwingView;
  *   two branches (Atmosphere.setHaze(), setFog()) when the scene has one. View menu: back to the scene's camera (Ctrl+R), save the image shown (Ctrl+S).
  * - File menu: open a model file (Ctrl+O), save the World of the scene shown as a model file (Ctrl+Shift+S), in the
  *   Aventura format (.av3d, or .av3d.gz compressed), through the aventura-io module (ModelFiles). A model opened is added
- *   to the Scene menu, under the name of its file. Format 1.0 holds the World only (its geometry, colors and maps): a
- *   model opened gets a default lighting, and a camera that sees it whole (fileScene()); the atmosphere of a scene is
- *   not saved (phase 3 of docs/MODEL_FILE_IO.md). The textures computed by the program (the foliage of TempleRuins) are
+ *   to the Scene menu, under the name of its file. The file holds the World (its geometry, colors and maps, and since
+ *   format 1.1 its atmosphere), not yet the camera and the lights (phase 3 of docs/MODEL_FILE_IO.md): a model opened
+ *   gets a default lighting, and a camera that sees it whole (fileScene()). The textures computed by the program (the foliage of TempleRuins) are
  *   written as PNG images in a folder next to the model (temple.av3d: temple.maps/). Saving a model over its own file in
  *   another version of the format asks first (the UpgradeConfirmation of the I/O module, as a dialog), and keeps a copy
  *   of the old file (.bak).
@@ -763,13 +763,7 @@ public class SceneViewer {
 			// From now on the scene comes from this file, in the current version of the format
 			documents.put(name, new ModelDocument(world, file.toAbsolutePath().normalize(), Av3dFormat.VERSION, null,
 					List.of()));
-			String note = world.getAtmosphere() == null ? null
-					: "The atmosphere of the scene (haze, fogs) is not saved: the format " + Av3dFormat.VERSION
-							+ " holds the World without it, nor the camera and the lights (phase 3).";
-			SwingUtilities.invokeLater(() -> {
-				frame.setTitle(TITLE + " - " + name + " - saved to " + file.getFileName());
-				if (note != null) JOptionPane.showMessageDialog(frame, note, "Saved", JOptionPane.INFORMATION_MESSAGE);
-			});
+			SwingUtilities.invokeLater(() -> frame.setTitle(TITLE + " - " + name + " - saved to " + file.getFileName()));
 		} catch (ModelUpgradeRefusedException e) {
 			SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(frame,
 					"Not saved: " + file.getFileName() + " is unchanged.", "Save", JOptionPane.INFORMATION_MESSAGE));
@@ -832,8 +826,10 @@ public class SceneViewer {
 		float near = radius / 20;
 		PerspectiveContext perspective = new PerspectiveContext(800, 0.8f * near, 0.45f * near, near, 4 * distance,
 				PerspectiveType.FRUSTUM);
-		return new DemoScene(world, fileLighting(), eye, poi, RenderContext.RENDER_STANDARD_INTERPOLATE_SHADOWS,
-				perspective);
+		// The atmosphere of the World is drawn only when the rendering allows it: on when the model has one
+		RenderContext rendering = new RenderContext(RenderContext.RENDER_STANDARD_INTERPOLATE_SHADOWS)
+				.setAtmosphere(world.getAtmosphere() != null);
+		return new DemoScene(world, fileLighting(), eye, poi, rendering, perspective);
 	}
 
 	/**

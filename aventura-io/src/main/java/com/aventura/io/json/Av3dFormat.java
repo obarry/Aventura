@@ -36,8 +36,11 @@ public final class Av3dFormat {
 	/** The signature of the format, the value of the first entry of every file: {@code "format": "AVENTURA3D"} */
 	public static final String SIGNATURE = "AVENTURA3D";
 
-	/** The version of the format written by this program, the second entry of every file */
-	public static final FormatVersion VERSION = new FormatVersion(1, 0);
+	/**
+	 * The version of the format written by this program, the second entry of every file. 1.0: the World (phase 1). 1.1:
+	 * the atmosphere of the World, and the scene around it (phase 3); a file of format 1.0 is read as it is.
+	 */
+	public static final FormatVersion VERSION = new FormatVersion(1, 1);
 
 	/** The extension of a model file (JSON text inside) */
 	public static final String EXTENSION = ".av3d";

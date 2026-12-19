@@ -61,7 +61,7 @@ public class TestDtoJson {
 				null, null, new float[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 5, 0, 0, 0, 1 }, vertices, List.of(triangle),
 				List.of(window));
 
-		WorldDto world = new WorldDto("demo", null, "#000000", null, maps, List.of(building));
+		WorldDto world = new WorldDto("demo", null, "#000000", null, null, maps, List.of(building));
 		return new ModelFileDto(Av3dFormat.SIGNATURE, Av3dFormat.VERSION.toString(), "Aventura 3D test", world);
 	}
 
@@ -69,7 +69,7 @@ public class TestDtoJson {
 	public void testHeadComesFirst() {
 		String json = gson.toJson(smallFile());
 		// The signature, then the version: a program recognizes the file from its first bytes
-		assertTrue(json, json.startsWith("{\"format\":\"AVENTURA3D\",\"version\":\"1.0\","));
+		assertTrue(json, json.startsWith("{\"format\":\"AVENTURA3D\",\"version\":\"" + Av3dFormat.VERSION + "\","));
 	}
 
 	@Test
@@ -87,7 +87,7 @@ public class TestDtoJson {
 		ModelFileDto read = gson.fromJson(gson.toJson(smallFile()), ModelFileDto.class);
 
 		assertEquals(Av3dFormat.SIGNATURE, read.format());
-		assertEquals("1.0", read.version());
+		assertEquals(Av3dFormat.VERSION.toString(), read.version());
 		assertEquals("Aventura 3D test", read.generator());
 		assertEquals("demo", read.world().name());
 		assertNull(read.world().color());

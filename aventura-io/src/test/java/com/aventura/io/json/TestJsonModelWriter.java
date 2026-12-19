@@ -123,7 +123,7 @@ public class TestJsonModelWriter {
 	public void testTreeAndGeometry() throws IOException {
 		ModelFileDto file = writeAndRead(square(), temp.getRoot().toPath());
 		assertEquals("AVENTURA3D", file.format());
-		assertEquals("1.0", file.version());
+		assertEquals(Av3dFormat.VERSION.toString(), file.version());
 		assertTrue(file.generator().startsWith("Aventura 3D"));
 		assertEquals("square", file.world().name());
 		assertNull(file.world().color()); // white, the default
@@ -243,7 +243,7 @@ public class TestJsonModelWriter {
 		Path file = temp.getRoot().toPath().resolve("square.av3d");
 		writer.write(square(), file, new SaveOptions());
 		String text = Files.readString(file);
-		assertTrue(text.startsWith("{\n  \"format\": \"AVENTURA3D\",\n  \"version\": \"1.0\","));
+		assertTrue(text.startsWith("{\n  \"format\": \"AVENTURA3D\",\n  \"version\": \"" + Av3dFormat.VERSION + "\","));
 		// One vertex per line
 		assertTrue(text, text.contains("{ \"pos\": [1.0, 1.0, 0.0], \"normal\": [0.0, 0.0, 1.0] }"));
 		// No temporary file left

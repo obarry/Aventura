@@ -117,6 +117,29 @@ public class TestSceneFiles {
 	}
 
 	@Test
+	public void testAtmosphere() throws IOException {
+		// The haze of the avenue is saved with the World (format 1.1): read back, the same image, the haze drawn
+		DemoScene avenue = DocumentationImages.scenes().get("haze_avenue.jpg").get();
+		assertTrue(avenue.getRenderContext().isAtmosphere());
+		Path file = temp.getRoot().toPath().resolve("avenue.av3d");
+		ModelFiles.save(avenue.getWorld(), file);
+		World read = ModelFiles.load(file).getWorld();
+		assertNotNull(read.getAtmosphere().getHaze());
+		assertEquals(0, differentPixels(render(avenue, avenue.getWorld()), render(avenue, read)));
+		// The atmosphere is drawn in a model opened in the SceneViewer
+		assertTrue(SceneViewer.fileScene(read).getRenderContext().isAtmosphere());
+
+		// A kind of fog of the application (the ground mist of the Atmosphere Cookbook) cannot be saved
+		DemoScene mist = DocumentationImages.scenes().get("ground_mist.jpg").get();
+		try {
+			ModelFiles.save(mist.getWorld(), temp.getRoot().toPath().resolve("mist.av3d"));
+			fail("the format knows the spherical fogs only");
+		} catch (ModelIOException expected) {
+			assertTrue(expected.getMessage(), expected.getMessage().contains("GroundMist"));
+		}
+	}
+
+	@Test
 	public void testBoundingBox() {
 		World world = new World();
 		Box box = new Box(2, 4, 6); // centered on its origin

@@ -33,7 +33,10 @@ import java.util.List;
 import java.util.Map;
 
 import com.aventura.io.ModelIOException;
+import com.aventura.io.json.dto.AtmosphereDto;
 import com.aventura.io.json.dto.BackgroundGradientDto;
+import com.aventura.io.json.dto.FogDto;
+import com.aventura.io.json.dto.HazeDto;
 import com.aventura.io.json.dto.ElementDto;
 import com.aventura.io.json.dto.MapDto;
 import com.aventura.io.json.dto.ReflectionDto;
@@ -46,6 +49,9 @@ import com.aventura.math.transform.Transformation;
 import com.aventura.math.vector.Matrix4;
 import com.aventura.math.vector.Vector3;
 import com.aventura.math.vector.Vector4;
+import com.aventura.model.atmosphere.Atmosphere;
+import com.aventura.model.atmosphere.Haze;
+import com.aventura.model.atmosphere.SphericalFog;
 import com.aventura.model.texture.SurfaceMap;
 import com.aventura.model.texture.Texture;
 import com.aventura.model.texture.TextureLoadException;
@@ -81,6 +87,9 @@ final class DtoToModel {
 
 	/** The maps, loaded, by identifier */
 	private final Map<String, Texture> maps = new HashMap<>();
+
+	/** The atmosphere of the World, made by the check (its setters check the values), null if none */
+	private Atmosphere atmosphere;
 
 	/**
 	 * @param folder   the folder the relative paths of the images are resolved against, or null if unknown (a model
@@ -126,6 +135,7 @@ final class DtoToModel {
 			checkColor(g.horizon(), "world, background gradient", "horizon");
 			checkColor(g.nadir(), "world, background gradient", "nadir");
 		}
+		atmosphere = atmosphere(world.atmosphere());
 		if (world.maps() != null) {
 			for (Map.Entry<String, MapDto> entry : world.maps().entrySet()) {
 				checkMap(entry.getKey(), entry.getValue());
@@ -137,6 +147,73 @@ final class DtoToModel {
 				checkElement(e, world, name(e));
 			}
 		}
+	}
+
+	/**
+	 * The atmosphere is checked by making it: the setters of Haze and SphericalFog refuse the values out of their range
+	 * (a visibility not greater than the start distance, a radius of 0...), with a message that says why. Making it
+	 * is cheap, and it changes nothing outside: the World gets it in the build pass.
+	 * @return the atmosphere, null if the file has none
+	 */
+	private Atmosphere atmosphere(AtmosphereDto dto) throws ModelIOException {
+		if (dto == null) return null;
+		Atmosphere a = new Atmosphere();
+		HazeDto h = dto.haze();
+		if (h != null) {
+			String where = "world, atmosphere, haze";
+			checkFinite(h.visibility(), where, "visibility");
+			Haze haze = new Haze();
+			try {
+				if (h.model() != null) haze.setModel(Haze.Model.valueOf(h.model()));
+				haze.setVisibility(h.visibility()); // before the start distance, which must stay below it
+				if (h.startDistance() != null) haze.setStartDistance(h.startDistance());
+				if (h.maxFactor() != null) haze.setMaxFactor(h.maxFactor());
+			} catch (IllegalArgumentException e) {
+				throw error(where, h.model() != null && !isHazeModel(h.model())
+						? "unknown model \"" + h.model() + "\" (one of " + java.util.Arrays.toString(Haze.Model.values())
+								+ " expected)"
+						: e.getMessage());
+			}
+			checkColor(h.color(), where, "color");
+			haze.setColor(JsonColors.parse(h.color()));
+			if (Boolean.FALSE.equals(h.enabled())) haze.setEnabled(false);
+			a.setHaze(haze);
+		}
+		if (Boolean.FALSE.equals(dto.hazeOn())) a.setHaze(false);
+		if (dto.fogs() != null) {
+			for (int i = 0; i < dto.fogs().size(); i++) {
+				FogDto f = dto.fogs().get(i);
+				String where = "world, atmosphere, fog " + i;
+				if (f == null) throw error(where, "empty (null)");
+				if (!"sphere".equals(f.type())) {
+					throw error(where, "unknown kind of fog \"" + f.type() + "\" (the format knows \"sphere\")");
+				}
+				checkNumbers(f.center(), 3, where, "center");
+				if (f.radius() == null) throw error(where, "no \"radius\"");
+				checkFinite(f.radius(), where, "radius");
+				checkFinite(f.visibility(), where, "visibility");
+				SphericalFog fog;
+				try {
+					fog = new SphericalFog(new Vector4(f.center()[0], f.center()[1], f.center()[2], 1), f.radius(),
+							f.visibility());
+				} catch (IllegalArgumentException e) {
+					throw error(where, e.getMessage());
+				}
+				checkColor(f.color(), where, "color");
+				if (f.color() != null) fog.setColor(JsonColors.parse(f.color()));
+				if (Boolean.FALSE.equals(f.enabled())) fog.setEnabled(false);
+				a.addFog(fog);
+			}
+		}
+		if (Boolean.FALSE.equals(dto.fogOn())) a.setFog(false);
+		return a;
+	}
+
+	private static boolean isHazeModel(String name) {
+		for (Haze.Model m : Haze.Model.values()) {
+			if (m.name().equals(name)) return true;
+		}
+		return false;
 	}
 
 	private void checkMap(String id, MapDto map) throws ModelIOException {
@@ -332,6 +409,7 @@ final class DtoToModel {
 			world.setBackgroundGradient(JsonColors.parse(g.zenith()), JsonColors.parse(g.horizon()),
 					JsonColors.parse(g.nadir()));
 		}
+		if (atmosphere != null) world.setAtmosphere(atmosphere);
 		if (dto.elements() != null) {
 			for (ElementDto e : dto.elements()) world.addElement(element(e));
 		}

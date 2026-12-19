@@ -39,8 +39,11 @@ import java.util.Map;
 import java.util.Set;
 
 import com.aventura.io.ModelIOException;
+import com.aventura.io.json.dto.AtmosphereDto;
 import com.aventura.io.json.dto.BackgroundGradientDto;
 import com.aventura.io.json.dto.ElementDto;
+import com.aventura.io.json.dto.FogDto;
+import com.aventura.io.json.dto.HazeDto;
 import com.aventura.io.json.dto.MapDto;
 import com.aventura.io.json.dto.ModelFileDto;
 import com.aventura.io.json.dto.ReflectionDto;
@@ -52,6 +55,10 @@ import com.aventura.io.json.dto.WorldDto;
 import com.aventura.math.transform.Transformation;
 import com.aventura.math.vector.Vector3;
 import com.aventura.math.vector.Vector4;
+import com.aventura.model.atmosphere.Atmosphere;
+import com.aventura.model.atmosphere.Fog;
+import com.aventura.model.atmosphere.Haze;
+import com.aventura.model.atmosphere.SphericalFog;
 import com.aventura.model.texture.SurfaceMap;
 import com.aventura.model.texture.Texture;
 import com.aventura.model.world.BackgroundGradient;
@@ -138,8 +145,41 @@ final class ModelToDto {
 		WorldDto worldDto = new WorldDto(world.getName(),
 				Color.WHITE.equals(world.getColor()) ? null : JsonColors.toText(world.getColor()),
 				Color.BLACK.equals(world.getBackgroundColor()) ? null : JsonColors.toText(world.getBackgroundColor()),
-				gradient(world.getBackgroundGradient()), maps.isEmpty() ? null : maps, elements);
+				gradient(world.getBackgroundGradient()), atmosphere(world.getAtmosphere()), maps.isEmpty() ? null : maps,
+				elements);
 		return new ModelFileDto(Av3dFormat.SIGNATURE, Av3dFormat.VERSION.toString(), generator, worldDto);
+	}
+
+	/**
+	 * @return the atmosphere of the World as written, null if it has none
+	 * @throws ModelIOException for a kind of fog the format does not know
+	 */
+	private static AtmosphereDto atmosphere(Atmosphere a) throws ModelIOException {
+		if (a == null) return null;
+		Haze h = a.getHaze();
+		HazeDto haze = h == null ? null : new HazeDto(h.isEnabled() ? null : Boolean.FALSE,
+				h.getModel() == Haze.Model.EXPONENTIAL ? null : h.getModel().name(), h.getVisibility(),
+				h.getStartDistance() == 0 ? null : h.getStartDistance(),
+				h.getMaxFactor() == Haze.DEFAULT_MAX_FACTOR ? null : h.getMaxFactor(), JsonColors.toText(h.getColor()));
+		// The switch of a branch is private in the engine: it shows only through a branch that has an enabled effect
+		Boolean hazeOn = h != null && h.isEnabled() && !a.isHaze() ? Boolean.FALSE : null;
+
+		List<FogDto> fogs = new ArrayList<>();
+		boolean anyEnabledFog = false;
+		for (int i = 0; i < a.getFogs().size(); i++) {
+			Fog f = a.getFogs().get(i);
+			if (!(f instanceof SphericalFog s)) {
+				throw new ModelIOException("World, atmosphere, fog " + i + ": a fog of kind " + f.getClass().getName()
+						+ " cannot be saved, the format knows the spherical fogs (SphericalFog) only");
+			}
+			anyEnabledFog |= f.isEnabled();
+			Vector4 c = s.getCenter();
+			fogs.add(new FogDto("sphere", f.isEnabled() ? null : Boolean.FALSE, f.getVisibility(),
+					Fog.DEFAULT_COLOR.equals(f.getColor()) ? null : JsonColors.toText(f.getColor()),
+					new float[] { c.getX(), c.getY(), c.getZ() }, s.getRadius()));
+		}
+		Boolean fogOn = anyEnabledFog && !a.isFog() ? Boolean.FALSE : null;
+		return new AtmosphereDto(haze, hazeOn, fogs.isEmpty() ? null : fogs, fogOn);
 	}
 
 	private static BackgroundGradientDto gradient(BackgroundGradient g) {
