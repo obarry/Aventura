@@ -10,7 +10,7 @@
 | **Language** | Java 21, JDK only (`java.desktop`), no native code, no GPU |
 | **Size** | ~30 k lines of main sources (~130 classes, engine and demos), ~150 test classes (~60 JUnit classes, ~80 visual test programs), ~640 JUnit tests |
 | **License** | MIT |
-| **Status** | `3.5.0` — stable core, lighting & shadows actively evolving |
+| **Status** | `3.6.0-SNAPSHOT` — stable core, lighting & shadows actively evolving |
 
 ## Contents
 

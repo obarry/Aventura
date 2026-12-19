@@ -11,7 +11,7 @@
                           library, which stays out of the engine -->
   <groupId>com.aventura</groupId>
   <artifactId>aventura-parent</artifactId>
-  <version>3.5.0</version>
+  <version>3.6.0-SNAPSHOT</version>
   <packaging>pom</packaging>
 
   <name>Aventura</name>
