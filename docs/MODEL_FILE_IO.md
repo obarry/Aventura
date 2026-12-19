@@ -35,9 +35,12 @@ atmosphere and visible lights already in place).
 
 **Non-goals (for the first iterations)**
 
-- Saving the rendering configuration (`RenderContext`, `PerspectiveContext`): these describe how to draw,
-  not what to draw. For the `PerspectiveContext`, the line is to be discussed with the camera of phase 3 (see
-  [section 11](#11-open-questions-and-decisions)).
+- Saving what depends on the **machine** or the **screen** rather than on the scene: the number of rendering
+  threads (`RenderContext.setRenderThreads()`), the optimizations of the execution
+  (`ShadowingLight.setStaticShadowCasters()`), the size of the image in pixels, the pixels per unit and the resize
+  mode of a `PerspectiveContext`. These are the choices of the application, which knows its machine and its window.
+  (Decided December 2026, for phase 3: the cameras with their lens, and named rendering settings, **are** saved; see
+  [section 11](#11-open-questions-and-decisions).)
 - Importing arbitrary third-party scenes (FBX, ...). OBJ and glTF 2.0 are the possible later additions, see
   [section 3](#3-scope-and-phases).
 - Streaming or very large models: the file is read and written as a whole.
@@ -73,7 +76,7 @@ The format is designed in layers, so that each phase is useful on its own.
 |---|---|---|
 | **1. Geometry tree** | `World` colors, `Element` tree, local matrices, element colors and specular data, vertices, normals, triangles, triangle colors, textures. Geometry is written **raw** for every element, including the built-in shapes. | Always correct, whatever the shape; no new getters on the shapes; this is the full round trip. |
 | **2. Procedural shapes** | A built-in shape may be written as `type` + constructor parameters instead of raw vertices and triangles; the reader rebuilds it by calling the constructor and `build()`. | Much smaller and hand-editable files, but it needs getters on the shapes and a type registry, so it comes after the raw round trip works. |
-| **3. Scene** | Camera, lights (with shadow settings and `LightAppearance`), atmosphere (`Haze`, `SphericalFog`). | Everything that makes a complete scene, kept out of phase 1 to keep the first iteration small. |
+| **3. Scene** | The atmosphere of the `World` (`Haze`, `SphericalFog`); the lighting (every kind of light, with its shadow settings and its `LightAppearance`); the **cameras**, each with its lens; named **rendering settings** (`RenderContext`); **shots**, a camera with a rendering setting, and the default shot. Format 1.1. | Everything that makes a complete scene, kept out of phase 1 to keep the first iteration small. |
 | **4. Other formats** | **glTF 2.0** (`.gltf` / `.glb`) as the interchange format with the rest of the world, and OBJ (+ `.mtl`) as the simple one, both registered in the same reader/writer registry. | glTF is the standard that keeps a **node hierarchy with local matrices**, which is exactly the `Element` / `Transformation` model (OBJ is flat geometry only), and a `.glb` is self-contained. OBJ is the cheaper first step (already the roadmap idea "Model import OBJ" of [DESIGN.md §12](DESIGN.md#12-history-limitations-and-roadmap)) and needs no JSON library. glTF needs JSON, so it lives in the I/O module, next to the Aventura format. The `.av3d` format stays first because it alone holds what glTF has no place for (procedural shapes, camera and lights of Aventura, atmosphere). See [section 11](#11-open-questions-and-decisions). |
 
 Raw geometry is the safe baseline (phase 1); the parameters of the shapes are an optimization of file size
@@ -242,8 +245,50 @@ at **1.0**:
   simply written in the current version.
 
 In phase 2 an element may carry `"shape": { "type": "Sphere", "params": { "ray": 1.0, "halfSeg": 16 } }`
-instead of `vertices` / `triangles`; in phase 3 the `world` object gains `camera`, `lights` and
-`atmosphere` entries.
+instead of `vertices` / `triangles`.
+
+**Phase 3, format 1.1** (a minor version: only optional entries are added, a reader of format 1.0 still reads the
+file and warns about what it does not know). The model of the engine binds nothing together: a `RenderEngine` takes
+a `World`, a `Lighting`, a `Camera`, a `RenderContext` and a `PerspectiveContext`, and the application puts them
+together as it likes, several cameras on the same scene, a frustum and an orthographic view side by side, a costly
+and a cheap rendering of the same camera. The file follows that freedom with **named lists**, independent of each
+other, and **shots** that combine them:
+
+```json
+{ "format": "AVENTURA3D", "version": "1.1",
+  "world": { "...": "...", "atmosphere": { "haze": { "visibility": 400 }, "fogs": [ { "type": "sphere", "center": [0, 0, 2], "radius": 30 } ] } },
+  "lighting": { "specular": true, "ambient": { "intensity": 0.3 },
+    "lights": [ { "type": "directional", "direction": [0.4, 0.8, -0.7], "intensity": 0.75,
+                  "shadows": { "mapSize": 2000, "filter": "PCF_3X3" } } ] },
+  "cameras": [
+    { "name": "orbit", "eye": [-21, -13.5, 17.9], "poi": [-9, -2, 21.5], "up": [0, 0, 1],
+      "lens": { "type": "FRUSTUM", "left": -0.08, "right": 0.08, "bottom": -0.045, "top": 0.045, "near": 0.1, "far": 400 } },
+    { "name": "plan", "eye": [0, 0, 200], "poi": [0, 0, 0], "up": [0, 1, 0],
+      "lens": { "type": "ORTHOGRAPHIC", "left": -60, "right": 60, "bottom": -33.75, "top": 33.75, "near": 1, "far": 400 } } ],
+  "renderings": [
+    { "name": "quality", "type": "INTERPOLATE", "shadows": true, "textures": true, "mipmapping": true, "atmosphere": true },
+    { "name": "fast", "type": "FLAT", "shadows": false, "textures": true } ],
+  "shots": [ { "name": "overview", "camera": "orbit", "rendering": "quality" },
+             { "name": "plan", "camera": "plan", "rendering": "fast" } ],
+  "defaultShot": "overview" }
+```
+
+- The **atmosphere** belongs to the `World` in the engine, so it is an entry of `world`. The lighting, the cameras,
+  the renderings and the shots are not part of the `World`: they stand next to it.
+- A **camera** has a name, its eye, the point it looks at (`poi`) and its up vector, and its **lens**: the type of
+  projection and the bounds of the view plane at the near distance, with the far distance (the frustum of the
+  camera, asymmetric if need be). One lens per camera, as one `PerspectiveContext` per `Camera`. The size of the
+  image in pixels is not in the file: the application builds the `PerspectiveContext` for its window.
+- A **rendering** is a named `RenderContext`, without what depends on the machine (the number of rendering threads).
+- A **shot** names a camera and a rendering; the **default shot** is the one an application shows when it opens
+  the file and has no reason to choose another. A file may have cameras without shots, or no camera at all.
+- An **element** of the world is designated by the path of its indices in the tree (`"shadowingElement": [0, 2]`:
+  the third sub-element of the first root element), not by its name, which may not be unique in a file written by
+  hand.
+- The fogs are extensible (`Fog` is abstract): only `SphericalFog` (`"type": "sphere"`) is known; another kind of
+  fog is refused by the writer, with a message that names it. A registry of the types may come with the one of the
+  shapes of phase 2.
+- Not written: what depends on the machine or the screen (section 1).
 
 The triangle winding is preserved as written (the face normal depends on it, see BACKLOG §5 about
 `Sphere`), and the stored vertex normals are restored as is rather than recomputed.
@@ -476,6 +521,7 @@ Small and backward compatible; they are the only engine edits the I/O module nee
 |---|---|---|
 | A getter for the **local** model matrix (for example `Element.getLocalTransformation()`), and for `hasTransformation` if useful | `Element` | `getTransformation()` returns the accumulated matrix. |
 | Remember where a `Texture` came from: its source (a file path, or the URL of a classpath resource, since `Texture(URL)` now exists) and the direction / orientation arguments; the same for the emission, specular and reflection maps, which are `Texture`s | `Texture` (new getters, filled by the file and URL constructors) | A saved file refers to a texture by path, which the writer makes relative to the model file. A texture created programmatically (`new Texture(w, h)`) has no source file: saving it is an error (see [section 10](#10-errors-and-validation)). |
+| `Light.getIntensity()`, the intensity without the attenuation at a point, and `ShadowingLight.getShadowingBoxType()` | `Light`, `ShadowingLight` | Phase 3 (the lighting). |
 | Getters for the constructor parameters of the built-in shapes | `Sphere`, `Box`, `Cylinder`, `Cone`, `ConeFrustum`, `Torus`, `Pyramid`, `Trellis`, `Disc` | Phase 2 only. |
 | Optional: a way to set the vertex normals of a loaded element without `calculateNormals()` | existing `Vertex.setNormal()` is enough | Nothing to add if the reader sets them itself. |
 
@@ -513,7 +559,21 @@ Each step ends with `mvn test` green (engine, and I/O module once it exists).
     "Assets" line of the limitations, the roadmap item "Model import OBJ"), and mark the BACKLOG item.
 11. **Phase 2**: shape getters, the `shape` entry, a type registry, tests that a shape written as parameters
     gives the same geometry as the raw round trip.
-12. **Phase 3**: camera, lights, atmosphere.
+12. **Phase 3**: the scene (format 1.1, section 4), in five steps, each with `mvn test` green:
+    1. **Engine getters**: `Light.getIntensity()` and `ShadowingLight.getShadowingBoxType()`, with unit tests
+       (section 7).
+    2. **Atmosphere**: the `atmosphere` entry of `world` (haze, spherical fogs, their switches). Round trip: the 10
+       scenes of the documentation with an atmosphere render the same image, pixel for pixel, with it.
+    3. **Lighting**: the four kinds of lights, their colors and intensities, their shadow settings (cast or not, size
+       of the map, filter, back-face culling, the box covered, the element covered by its path of indices) and their
+       `LightAppearance`. Round trip: the scenes rendered with the lighting read back give the same image.
+    4. **Cameras, renderings, shots**: `SceneCamera`, `Lens`, `Shot`, the named `RenderContext`, the default shot,
+       `ModelDocument` with all of them; the writer writes format 1.1, and a file of format 1.0 saved over itself is
+       an upgrade (asked, as section 4 says).
+    5. **The `SceneViewer`**: *Save model* writes the camera, the lighting and the rendering of the scene shown;
+       *Open model* shows the default shot of the file, its lighting and its atmosphere, so that a scene opened again
+       is the scene saved (`TempleRuins` with its camera and its near plane at 0.10). The documentation (README,
+       DESIGN, this document, the BACKLOG).
 13. **Phase 4** (optional): OBJ reader and writer, then glTF 2.0 (`.gltf` / `.glb`), in the same registry (see [section 11](#11-open-questions-and-decisions) for the order).
 
 **Order decided (December 2026):** phase 3 (the camera, its perspective to be discussed first, the lights, the
@@ -645,11 +705,21 @@ older reader. A cycle cannot occur since the tree is written as nested objects.
   that matters. (Rejected: a `ModelViewer` in the tests of `aventura-io`, a second
   place for demos with its own `exec` set-up.)
 
-**Still open**
-
-- **The perspective with the camera (phase 3)?** Section 1 leaves the `PerspectiveContext` out, as rendering
-  configuration ("how to draw"). But a camera without its field of view and its near and far planes does not give
-  the same view back: a model of `UrbanScape` opened in the `SceneViewer` (December 2026), with a near plane at a
+- **Phase 3: cameras, renderings and shots (decided December 2026).** The model of the engine allows several
+  cameras on a scene (two displays side by side, from different points of view, one frustum and one orthographic),
+  each with its own `PerspectiveContext`, and several `RenderContext` for the same camera (a rich rendering for a
+  still image, a cheaper one while the camera moves). The file therefore holds **named lists**, `cameras` (each with
+  its lens) and `renderings`, and **shots** that combine a camera and a rendering, with a `defaultShot` (format 1.1,
+  section 4). In the API: `SceneCamera` (name, eye, point of interest, up, `Lens`; `toCamera()`,
+  `lens().toPerspectiveContext(pixelWidth)`), the renderings as named `RenderContext`, `Shot` (name, camera,
+  rendering). The word *view* is kept out of the module, since `com.aventura.view` already has `GUIView`,
+  `ImageView`, `SwingView`, `MapView`. The `Lighting` stays single for now (one scene, one lighting); several
+  lightings (day and night) would follow the same pattern of a named list, as a minor version.
+- **The perspective with the camera (decided December 2026): the lens is saved, not the screen.** The camera of
+  phase 3 holds its lens (type of projection, bounds of the view plane, near and far distances); the size of the
+  image in pixels, the pixels per unit and the resize mode stay the choice of the application, which knows its
+  window. Why the lens belongs to the scene: a camera without its field of view and its near and far planes does not
+  give the same view back: a model of `UrbanScape` opened in the `SceneViewer` (December 2026), with a near plane at a
   tenth of the distance of the camera, lost the walls the camera came close to much sooner than the original scene,
   whose near plane is at 1 (fixed since in `SceneViewer.fileScene()`: the near plane is in proportion to the size
   of the model). That fix does not hold for every scene: `TempleRuins` opened from a file has a bounding box of
@@ -657,10 +727,23 @@ older reader. A cycle cannot occur since the tree is written as nested objects.
   box starts 32 km away with a near plane at 318 m, against 0.10 m in the original scene, and the island goes behind
   the near plane as soon as the camera comes close to it. No rule drawn from the geometry alone can tell that the
   subject is the island and not the sea: only the camera of the scene knows it. Left as it is until phase 3 (a near
-  plane that follows the zoom in the `SceneViewer` would be code thrown away by phase 3). Proposal, to be discussed:
-  the camera of phase 3 holds its field of view and its near and far planes (and the type of projection), while the
-  size of the image in pixels stays the choice of the application, which knows its window.
+  plane that follows the zoom in the `SceneViewer` would be code thrown away by phase 3).
+- **The rendering settings in the file (decided December 2026).** Section 1 first left the `RenderContext` out, as
+  "how to draw". But a named rendering setting tells how the author wants the scene to be seen, which is part of
+  the content: it is saved, without what depends on the machine (the number of rendering threads, the optimizations
+  of the execution). See the open question on the `RenderContext` below.
+- **Two getters in the engine for phase 3 (decided December 2026)**: `Light.getIntensity()` (the intensity of a
+  light without the attenuation at a point: `getIntensity(point)` of a point or spot light attenuates it with the
+  distance) and `ShadowingLight.getShadowingBoxType()`. A few lines each, backward compatible, like
+  `Element.getLocalTransformation()` for phase 1 (section 7).
 
+**Still open**
+
+- **What the `RenderContext` mixes.** It holds options of very different kinds: what the scene looks like (the
+  rendering type, the shadows, the textures, the halos of the lights, the atmosphere, the sharp edges), what depends
+  on the machine (the number of rendering threads) and debug aids (the landmarks, the normals). Phase 3 saves the
+  first kind only. A later design might split it, between the look of the scene and the settings of the machine
+  (BACKLOG §5).
 - **glTF 2.0 and OBJ, in which order?** The earlier analysis of the geometry module recommended glTF as *the* standard format. The decision taken here is that the Aventura format comes first (it holds everything), and that glTF and OBJ come in phase 4. Proposal: OBJ first (a day of work, a good test of the reader/writer registry with a second format), then glTF (`.glb` first, since it is a single file; `.gltf` with external textures follows the same relative-path rule as `.av3d`). To be confirmed when phase 1 is done.
 - **Ids.** `Element` ids are assigned by a static counter and are not stable between runs; they are not
   written, and the names (with the id suffix the constructor adds) are written as plain text.
