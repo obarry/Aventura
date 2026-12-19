@@ -85,8 +85,13 @@ flowchart TB
         TOOLS["tools<br/>ColorTools · RGBAccumulator · Tracer"]
     end
     VIEW["view<br/>GUIView (abstract) → ImageView → SwingView"]
+    subgraph IO["I/O layer (module aventura-io)"]
+        FILES["io · io.json<br/>ModelFiles · JsonModelReader/Writer · DTOs"]
+    end
 
     APP --> ENGINE
+    APP --> IO
+    IO --> MODEL
     APP --> MODEL
     ENGINE --> MODEL
     ENGINE --> VIEW
@@ -108,10 +113,13 @@ pie showData
     "tools" : 593
 ```
 
-The code is split into two Maven modules under a parent `pom.xml`: **`aventura-engine`**, every package below
-but `demo`, with no dependency but the JDK, and **`aventura-demos`**, the `demo` package (the demo applications,
-with their textures as resources of the module), whose tests also hold the visual test programs, the examples of
-the cookbooks, `SceneViewer`, `PerfBench` and `DocumentationImages`. The engine never depends on the demos.
+The code is split into three Maven modules under a parent `pom.xml`: **`aventura-engine`**, every package below
+but `demo` and `io`, with no dependency but the JDK; **`aventura-demos`**, the `demo` package (the demo
+applications, with their textures as resources of the module), whose tests also hold the visual test programs, the
+examples of the cookbooks, `SceneViewer`, `PerfBench` and `DocumentationImages`; and **`aventura-io`**, the `io`
+packages (model files), which depend on the engine and on the Gson JSON library. The engine depends on neither of
+the two others: the dependencies go one way, demos → io → engine (the demos use the I/O module in their tests only,
+for the *File* menu of `SceneViewer`).
 
 | Package | Responsibility |
 |---|---|
@@ -126,6 +134,7 @@ the cookbooks, `SceneViewer`, `PerfBench` and `DocumentationImages`. The engine 
 | `context` | `RenderContext` (how to rasterize) and `PerspectiveContext` (how to project) |
 | `engine` | The pipeline itself |
 | `view` | `GUIView` abstraction, `ImageView` (GUI-independent double buffer) and `SwingView`; `MapView` (maps of values, displayable in a view) |
+| `io`, `io.json` (module `aventura-io`) | Model files: `ModelFiles`, `ModelFormats`, the reader and the writer of the Aventura format (`.av3d`), its DTOs; see [MODEL_FILE_IO.md](MODEL_FILE_IO.md) |
 
 The three `math` packages depend only on the JDK: no tracing, no other package of Aventura. They can be lifted
 as they are into another project.
@@ -1455,7 +1464,8 @@ of fog (a ground mist).
 
 Two complementary test families run from Maven:
 
-- **Unit tests (JUnit 4, headless)** — about 620, run by `mvn test`, no display needed.
+- **Unit tests (JUnit 4, headless)** — about 830 (about 590 in the engine, 170 in the demos, 70 in the I/O
+  module), run by `mvn test`, no display needed.
 - **Visual test programs** — ~80 `main()` classes in `com.aventura.test`, checked by eye
   (shapes, meshes, textures, lighting, shadow maps, rasterizer experiments).
 
@@ -1516,6 +1526,7 @@ timeline
          : Rendering types: MONOCHROME (hidden-line), UNLIT
          : Multithreading by bands of rows (v3.0.0), TempleRuins, scene statistics, texture mipmapping, 610+ unit tests
          : StarshipInterior, emission maps; GearboxShowcase; metals: specular maps, reflection maps and Fresnel; background gradient; sharp edges and silhouettes; lights without shadows, 720+ unit tests
+         : Model files (module aventura-io): the .av3d format, its reader and writer, 830+ unit tests
 ```
 
 Commit activity reflects this: two intense phases (2016–2017 and 2024–2026) around a quieter period.
@@ -1539,7 +1550,7 @@ xychart-beta
 | Lights | Invisible by default; optional halo of point and spot lights, and disc, halo, lens flare and optional light shafts of the sun (`setLightGlow`), hidden by the objects |
 | Atmosphere | A haze that depends on the distance only and spherical fogs with a soft edge (one color each, same extinction for each channel, no scattering of the light of the sun), as a post-process (`World.setAtmosphere`, `RenderContext.setAtmosphere`); not in `LINE` rendering nor orthographic |
 | Display | Swing is the only toolkit with a dedicated view; others go through `ImageView` and its frame listener. The image is copied into the window by Java's software routines: on a screen scaled by the system (HiDPI, e.g. 200%), it is enlarged at each frame, a few ms per image (BACKLOG §6) |
-| Assets | Textures loaded from an image file or a URL (e.g. a classpath resource, `new Texture(URL)`, as the demos do) |
+| Assets | Textures loaded from an image file or a URL (e.g. a classpath resource, `new Texture(URL)`, as the demos do). Model files (`aventura-io`, format 1.0): the World only, without its camera, lights and atmosphere, the shapes read back as plain Elements; the Aventura format only ([MODEL_FILE_IO.md](MODEL_FILE_IO.md)) |
 | API | `PerspectiveContext` mixes lens and pixel size (see §9) |
 
 ### Roadmap (candidate items)
@@ -1559,11 +1570,12 @@ flowchart LR
         m4[Bump and normal mapping]
         m5[Texture layers:<br/>decals over a material]
         m3[Rasterization by screen tiles<br/>with binning, shadow maps in parallel]
+        m6[Model files: camera, lights,<br/>atmosphere; shapes as parameters]
     end
     subgraph LATER["Ideas"]
         l1[Other GUIView backends<br/>JavaFX, image sequence]
         l2[Haze tinted by the sun,<br/>other phenomena: clouds, rain]
-        l3[Model import<br/>OBJ]
+        l3[Model files<br/>OBJ, glTF]
         l4[Depth of field<br/>as a post-process]
         l5[Curves and animation:<br/>Bézier, B-splines, tracks]
         l6[Collision detection,<br/>bounding volumes]
