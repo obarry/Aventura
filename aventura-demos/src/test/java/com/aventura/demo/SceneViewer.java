@@ -115,8 +115,10 @@ import com.aventura.view.SwingView;
  *   Aventura format (.av3d, or .av3d.gz compressed), through the aventura-io module (ModelFiles). A model opened is added
  *   to the Scene menu, under the name of its file. Format 1.0 holds the World only (its geometry, colors and maps): a
  *   model opened gets a default lighting, and a camera that sees it whole (fileScene()); the atmosphere of a scene is
- *   not saved (phase 3 of docs/MODEL_FILE_IO.md). Saving a model over its own file in another version of the format asks
- *   first (the UpgradeConfirmation of the I/O module, as a dialog), and keeps a copy of the old file (.bak).
+ *   not saved (phase 3 of docs/MODEL_FILE_IO.md). The textures computed by the program (the foliage of TempleRuins) are
+ *   written as PNG images in a folder next to the model (temple.av3d: temple.maps/). Saving a model over its own file in
+ *   another version of the format asks first (the UpgradeConfirmation of the I/O module, as a dialog), and keeps a copy
+ *   of the old file (.bak).
  *
  * Threads: the Swing thread (EDT) only records what the user asks for, in an immutable ViewState, and requests a
  * rendering. The rendering (and the loading of a scene, which may take a moment) is done by a single background
@@ -749,7 +751,9 @@ public class SceneViewer {
 		String name = loadedScene;
 		World world = scene.getWorld();
 		ModelDocument document = documents.get(name);
-		SaveOptions options = new SaveOptions().upgradeConfirmation(this::confirmUpgrade).keepBackup(true);
+		// The textures computed by the demos (the foliage of TempleRuins...) are written as PNG images next to the model
+		SaveOptions options = new SaveOptions().upgradeConfirmation(this::confirmUpgrade).keepBackup(true)
+				.writeComputedMaps(true);
 		try {
 			if (document != null) {
 				ModelFiles.save(document, file, options); // over its own file in another version: asks first

@@ -30,10 +30,13 @@ import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import com.aventura.io.ModelIOException;
 import com.aventura.io.json.dto.BackgroundGradientDto;
@@ -83,11 +86,42 @@ final class ModelToDto {
 	private final Map<String, MapDto> maps = new LinkedHashMap<>();
 
 	/**
+	 * The folder, next to the model file, where the maps without image file are written as PNG images (its name,
+	 * relative to the folder of the model: "temple.maps"); null to refuse such maps
+	 */
+	private final String mapsFolder;
+
+	/** The maps without image file to write as PNG images, with their path relative to the folder of the model file */
+	private final Map<Texture, String> exported = new IdentityHashMap<>();
+
+	/** The names of the PNG images already given, in lower case (two names differing only by their case are one file on Windows) */
+	private final Set<String> exportedNames = new HashSet<>();
+
+	/**
 	 * @param folder the folder the model file is written to, which the paths of the images are made relative to; null
 	 *               if unknown (a World with a texture is then refused)
 	 */
 	ModelToDto(Path folder) {
+		this(folder, null);
+	}
+
+	/**
+	 * @param folder     the folder the model file is written to, which the paths of the images are made relative to;
+	 *                   null if unknown (a World with a texture is then refused)
+	 * @param mapsFolder the name of the folder next to the model file where the maps without image file are written
+	 *                   ("temple.maps"), or null to refuse them
+	 */
+	ModelToDto(Path folder, String mapsFolder) {
 		this.folder = folder == null ? null : folder.toAbsolutePath().normalize();
+		this.mapsFolder = mapsFolder;
+	}
+
+	/**
+	 * @return the maps without image file met by toDto(), to write as PNG images, with their path relative to the folder
+	 *         of the model file ("temple.maps/foliage.png"); empty if none
+	 */
+	Map<Texture, String> exportedMaps() {
+		return exported;
 	}
 
 	/**
@@ -239,6 +273,16 @@ final class ModelToDto {
 	}
 
 	private MapDto map(Texture map, String where) throws ModelIOException {
+		if (mapsFolder != null && !hasImageFile(map)) {
+			// No image file to refer to: the texels are written as a PNG image next to the model, read back in the order
+			// they are in (direction and orientations by default)
+			String path = mapsFolder + "/" + exportName(map.getName());
+			exported.put(map, path);
+			String fileName = path.substring(path.lastIndexOf('/') + 1);
+			String name = map.getName() == null || map.getName().equals(fileName) ? null : map.getName();
+			return new MapDto(path, name, null, null, null,
+					map.getWrapMode() == SurfaceMap.WrapMode.CLAMP ? null : map.getWrapMode().name());
+		}
 		Path image = image(map, where);
 		String path = relativePath(image, map, where);
 		// The name is written only when it is not the one the engine gives: the file name of the image
@@ -250,6 +294,33 @@ final class ModelToDto {
 						: map.getHorizontalOrientation(),
 				map.getVerticalOrientation() == Texture.TEXTURE_ORIENTATION_NORMAL ? null : map.getVerticalOrientation(),
 				map.getWrapMode() == SurfaceMap.WrapMode.CLAMP ? null : map.getWrapMode().name());
+	}
+
+	/**
+	 * @return true if the map was read from an image file a model can refer to: a file, or a "file:" URL
+	 */
+	private static boolean hasImageFile(Texture map) {
+		return map.getSourceFile() != null
+				|| (map.getSourceUrl() != null && "file".equals(map.getSourceUrl().getProtocol()));
+	}
+
+	/**
+	 * @param mapName the name of a map, or null
+	 * @return a name for its PNG image, made of its name with only letters, digits, '.', '-' and '_' (so that it is a
+	 *         valid file name on every system), different from the names already given in this model ("foliage
+	 *         (computed)" gives "foliage_computed.png", a second one "foliage_computed-2.png")
+	 */
+	private String exportName(String mapName) {
+		String base = mapName == null ? "" : mapName.replaceAll("[^A-Za-z0-9._-]+", "_");
+		base = base.replaceAll("^[._]+|[._]+$", ""); // no name starting or ending with a dot or a _
+		if (base.toLowerCase(Locale.ROOT).endsWith(".png")) base = base.substring(0, base.length() - 4);
+		if (base.length() > 60) base = base.substring(0, 60);
+		if (base.isEmpty()) base = "map";
+		String name = base + ".png";
+		for (int i = 2; !exportedNames.add(name.toLowerCase(Locale.ROOT)); i++) {
+			name = base + "-" + i + ".png";
+		}
+		return name;
 	}
 
 	/**
@@ -270,11 +341,12 @@ final class ModelToDto {
 		}
 		if (url != null) {
 			throw new ModelIOException("Element " + where + ": the map '" + map.getName() + "' was read from " + url
-					+ ", which is not a file a model can refer to (a jar or the network); save it as an image file");
+					+ ", which is not a file a model can refer to (a jar or the network); save it as an image file, or"
+					+ " save the model with the option that writes such maps next to it (SaveOptions.writeComputedMaps())");
 		}
 		throw new ModelIOException("Element " + where + ": the map '" + map.getName()
-				+ "' was created texel by texel, not read from an image file: it cannot be saved (save the image first"
-				+ " and read the map from it)");
+				+ "' was created texel by texel, not read from an image file: it cannot be saved, unless with the option"
+				+ " that writes such maps next to the model (SaveOptions.writeComputedMaps())");
 	}
 
 	/**

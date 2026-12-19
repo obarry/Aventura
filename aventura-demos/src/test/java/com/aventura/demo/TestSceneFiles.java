@@ -38,6 +38,7 @@ import org.junit.rules.TemporaryFolder;
 import com.aventura.io.ModelDocument;
 import com.aventura.io.ModelFiles;
 import com.aventura.io.ModelIOException;
+import com.aventura.io.SaveOptions;
 import com.aventura.math.transform.Transformation;
 import com.aventura.math.transform.Translation;
 import com.aventura.math.vector.Vector3;
@@ -84,15 +85,21 @@ public class TestSceneFiles {
 	}
 
 	@Test
-	public void testComputedTextureRefused() throws IOException {
+	public void testComputedTextures() throws IOException {
 		// The studio of the metals is a texture computed texel by texel: it has no image file to refer to
 		DemoScene metals = DocumentationImages.scenes().get("metals.jpg").get();
+		Path file = temp.getRoot().toPath().resolve("metals.av3d");
 		try {
-			ModelFiles.save(metals.getWorld(), temp.getRoot().toPath().resolve("metals.av3d"));
-			fail("a computed texture cannot be saved");
+			ModelFiles.save(metals.getWorld(), file);
+			fail("by default, a computed texture cannot be saved");
 		} catch (ModelIOException expected) {
 			assertTrue(expected.getMessage(), expected.getMessage().contains("texel by texel"));
 		}
+
+		// With the option, written as a PNG image next to the model, and read back to the same image
+		ModelFiles.save(metals.getWorld(), file, new SaveOptions().writeComputedMaps(true));
+		assertTrue(file.resolveSibling("metals.maps").toFile().isDirectory());
+		assertEquals(0, differentPixels(render(metals, metals.getWorld()), render(metals, ModelFiles.load(file).getWorld())));
 	}
 
 	@Test

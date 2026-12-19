@@ -514,11 +514,18 @@ the file format, the architecture and the step-by-step plan are in [MODEL_FILE_I
   pixel for pixel; the facade `ModelFiles`, the registry `ModelFormats`, and a *File* menu in the `SceneViewer`
   (*Open model...*, *Save model...*). 14 of the 20 scenes of the documentation are saved and render the same image
   (MODEL_FILE_IO.md §3). Still to do: the documentation (step 10), then phases 2 to 4.
-- **Textures computed texel by texel in a model file.** A model file refers to its textures by the path of their
-  image, so a texture computed by the program (the foliage of `TempleRuins`, the studio of the metals, the paint of
-  `GearboxShowcase`) cannot be saved, and the `World` that uses it is refused. Ideas: an option of the writer that
-  writes such a texture as a PNG next to the model (`textures/foliage.png`) and refers to it; or a texture that
-  remembers how it was computed (a generator and its parameters, as the shapes of phase 2).
+- **Textures computed texel by texel in a model file: done (December 2026).** A model file
+  refers to its textures by the path of their image, so a texture computed by the program (the foliage of
+  `TempleRuins`, the studio of the metals, the paint of `GearboxShowcase`) cannot be saved, and the `World` that uses
+  it is refused: 6 of the 20 scenes of the documentation, `TempleRuins` among them (MODEL_FILE_IO.md §3). The demos
+  rely on computed textures, so the model files must hold them.
+  - **Done**: `SaveOptions.writeComputedMaps(true)` writes each texture without image file (computed, or read from
+    a jar) as a lossless PNG in a folder next to the model (`temple_ruins.maps/foliage_computed.png`), and refers to
+    it by that relative path, as to any image. The format does not change; the `SceneViewer` switches the option on.
+    The 6 scenes refused before render the same image, pixel for pixel (the atmosphere of `TempleRuins` aside,
+    phase 3).
+  - Later, maybe: a texture that remembers how it was computed (a generator and its parameters, as the shapes of
+    phase 2), for lighter files; every texture generator of the demos would become a class the reader knows.
 - **Small engine changes needed first** ([§7](MODEL_FILE_IO.md#7-changes-required-in-the-engine)): a getter for the
   local model matrix of an `Element` (`getTransformation()` returns the accumulated one), and a `Texture` that
   remembers its source file and orientation arguments (it keeps only its texels today). Phase 2 also needs getters
