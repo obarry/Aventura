@@ -509,12 +509,17 @@ Each step ends with `mvn test` green (engine, and I/O module once it exists).
    bounding box (`SceneViewer.fileScene()`), and shows the warnings of the reader; *Save model...* (Ctrl+Shift+S)
    saves the `World` of the scene shown, asks before an upgrade (a dialog) and keeps a `.bak`. `TestSceneFiles`
    checks the round trip of scenes of the documentation, pixel for pixel.
-10. **Documentation**: update `README.md` (build, usage), [DESIGN.md](DESIGN.md) (package table, the
+10. **Done (December 2026).** **Documentation**: update `README.md` (build, usage), [DESIGN.md](DESIGN.md) (package table, the
     "Assets" line of the limitations, the roadmap item "Model import OBJ"), and mark the BACKLOG item.
 11. **Phase 2**: shape getters, the `shape` entry, a type registry, tests that a shape written as parameters
     gives the same geometry as the raw round trip.
 12. **Phase 3**: camera, lights, atmosphere.
 13. **Phase 4** (optional): OBJ reader and writer, then glTF 2.0 (`.gltf` / `.glb`), in the same registry (see [section 11](#11-open-questions-and-decisions) for the order).
+
+**Order decided (December 2026):** phase 3 (the camera, its perspective to be discussed first, the lights, the
+atmosphere) comes before phase 2. Phase 3 completes what a file keeps, which a scene opened again visibly lacks
+(its camera, its near plane, its shadows, its haze); phase 2 only makes the files smaller and more readable, for the
+same image.
 
 ---
 

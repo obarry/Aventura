@@ -1,11 +1,14 @@
 # Aventura
 
 Lightweight software 3D rendering engine, **100% pure Java, CPU only**: no GPU, no native code,
-no third-party runtime library (only the JDK; JUnit 4 for tests). Java 21, Maven, MIT license.
+no third-party runtime library in the engine (only the JDK; JUnit 4 for tests). Java 21, Maven, MIT license.
+The one exception is the I/O module `aventura-io` (model files), which uses Gson and which the engine never
+depends on.
 
 ## Guiding principles
 
-- **Stay pure Java and CPU-based.** Never add a runtime dependency, JNI, OpenGL/GPU binding.
+- **Stay pure Java and CPU-based.** Never add a runtime dependency, JNI, OpenGL/GPU binding. Gson is allowed in
+  `aventura-io` only.
 - **The project is didactic.** Favor readable code and recognizable algorithms over ultimate
   optimization. A performance gain that makes an algorithm hard to follow must be discussed first.
 - Keep the public API stable unless the task is explicitly about changing it.
@@ -16,10 +19,10 @@ no third-party runtime library (only the JDK; JUnit 4 for tests). Java 21, Maven
 ## Build, test, run
 
 Three Maven modules under a parent `pom.xml`: run the commands from the project root, Maven builds the
-engine first, then the demos and the I/O module.
+engine first, then the I/O module, then the demos (which use the I/O module in their tests).
 
 - Compile: `mvn compile` (tests: `mvn test-compile`)
-- Unit tests (JUnit 4, ~640, headless): `mvn test`
+- Unit tests (JUnit 4, ~830, headless): `mvn test`
   - Single class: `mvn test -Dtest=TestMatrix4 -Dsurefire.failIfNoSpecifiedTests=false`
   - One module: `mvn test -pl aventura-engine` (`-pl aventura-demos -am` also builds the engine)
 - Run a demo or a visual test program (only `aventura-demos` runs it; textures come from the classpath):

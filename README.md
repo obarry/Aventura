@@ -26,6 +26,7 @@ Aventura lets you build a 3D scene through a plain Java API (shapes, textures, l
 - **Hierarchical scene graph.** Elements can contain sub-elements; translations, rotations and scalings compose down the tree.
 - **A math library you can reuse.** `Vector2/3/4`, `Matrix2/3/4`, `Quaternion` (with `slerp`), a Gauss-Jordan solver and geometry helpers, all unit-tested.
 - **Several rendering modes on the same scene.** Wireframe (with or without hidden lines, every edge or only the sharp ones and the silhouettes, as a draftsman would draw them), unlit colors or textures, flat (faceted) and smooth (per-pixel) shading, with or without textures and shadows, plus debug overlays (axes, normals, light vectors).
+- **Model files.** A separate module, `aventura-io`, saves a `World` to a file and loads it back: the Aventura format (`.av3d`, a readable JSON text, optionally compressed), which keeps the whole tree of Elements with their local matrices, colors and maps, and gives back the same image, pixel for pixel. The engine itself still depends on nothing but the JDK (see [Model files](#model-files)).
 - **Display-agnostic.** The engine renders to an abstract `GUIView`. `ImageView` renders into double-buffered `BufferedImage`s with no GUI dependency (image files, headless servers, or any GUI toolkit through a frame listener); `SwingView` adds the repaint of a Swing component.
 
 ## Gallery
@@ -64,7 +65,7 @@ The same scenes can be explored in a Swing window with `com.aventura.demo.SceneV
 mvn test-compile exec:java -Dexec.mainClass=com.aventura.demo.SceneViewer -Dexec.args=urbanscape_flight
 ```
 
-Drag the mouse to turn the camera around the point it looks at, use the wheel to come closer or move away. The menus switch between the scenes, the rendering types and the shadows, soft shadows, textures, landmarks, light glow, light shafts, atmosphere, haze and fog options, reset the camera (Ctrl+R) and save the image shown (Ctrl+S). Rendering runs in a background thread, so the window stays responsive with slow scenes. A scene added to `DocumentationImages.scenes()` (a `DemoScene`: world, lights, camera position, rendering and perspective contexts) is available in the viewer without any other code.
+Drag the mouse to turn the camera around the point it looks at, use the wheel to come closer or move away. The menus switch between the scenes, the rendering types and the shadows, soft shadows, textures, landmarks, light glow, light shafts, atmosphere, haze and fog options, reset the camera (Ctrl+R) and save the image shown (Ctrl+S). The *File* menu saves the World of the scene shown as a model file (Ctrl+Shift+S) and opens a model file (Ctrl+O), which is added to the scenes (see [Model files](#model-files)). Rendering runs in a background thread, so the window stays responsive with slow scenes. A scene added to `DocumentationImages.scenes()` (a `DemoScene`: world, lights, camera position, rendering and perspective contexts) is available in the viewer without any other code.
 
 ## Quick start
 
@@ -88,7 +89,7 @@ This builds the three modules of the project, runs their unit tests and produces
 |---|---|---|
 | `aventura-engine` | `aventura-engine/target/aventura-engine-3.5.0-SNAPSHOT.jar` | The rendering engine alone, without any dependency: what an application depends on |
 | `aventura-demos` | `aventura-demos/target/aventura-demos-3.5.0-SNAPSHOT.jar` | The demo applications and their textures (in its test sources: the visual test programs, the examples of the cookbooks, the scene viewer and the generator of the documentation images) |
-| `aventura-io` | `aventura-io/target/aventura-io-3.5.0-SNAPSHOT.jar` | Reading and writing 3D model files (in progress, see [MODEL_FILE_IO.md](docs/MODEL_FILE_IO.md)); depends on the engine and on the Gson JSON library, which the engine does not need |
+| `aventura-io` | `aventura-io/target/aventura-io-3.5.0-SNAPSHOT.jar` | Reading and writing 3D model files, the `.av3d` format (see [Model files](#model-files)); depends on the engine and on the Gson JSON library, which the engine does not need |
 
 ### Run a demo
 
@@ -518,7 +519,9 @@ For each frame, every element's vertices are moved through its transformation ch
 | `com.aventura.context` | `RenderContext` and `PerspectiveContext` |
 | `com.aventura.engine` | `RenderEngine`, `TriangleRasterizer`, `ZBuffer`, fragment consumers |
 | `com.aventura.view` | `GUIView` (abstract display), `ImageView` (GUI-independent images), `SwingView`, `MapView` (maps of values) |
-| `com.aventura.demo` | Demo applications |
+| `com.aventura.demo` | Demo applications (module `aventura-demos`) |
+| `com.aventura.io` | Model files (module `aventura-io`): `ModelFiles` (load, save), `ModelFormats`, `ModelReader` / `ModelWriter`, `ModelDocument`, `SaveOptions` |
+| `com.aventura.io.json` | The Aventura format `.av3d`: `JsonModelReader`, `JsonModelWriter`, and its DTOs (`dto`) |
 
 ### Rendering options
 
@@ -561,6 +564,21 @@ System.out.println(GeometryReport.of(world)); // The composition of the geometry
 A demo with a Swing window gets a `Statistics` menu item, a window for the report (with the timing and the triangle counts of the last image) and a print in the console at closing from `com.aventura.demo.StatisticsWindow`, in three lines; see it in `TempleRuins`, and its output in [The Making of a Demo](docs/TEMPLE_RUINS.md#statistics). `FrameTimeStatistics` gives the average, fastest and slowest rendering times of a series of images: `TempleRuins` reports them at each lap of its helicopter tour, to compare rendering options on the same views.
 
 The engine can also print the timing of each image in the console (`Tracer.stats = true`); it is off by default, so that an application that embeds Aventura gets no output it did not ask for.
+
+### Model files
+
+A scene built in Java can be saved to a file and loaded back, with the module `aventura-io` (it depends on the engine and on the Gson JSON library; the engine depends on neither):
+
+```java
+ModelFiles.save(world, Path.of("temple.av3d"));                    // a World built by the program
+
+ModelDocument document = ModelFiles.load(Path.of("temple.av3d"));   // the World, and where it came from
+World world = document.getWorld();                                  // ready to render: no build() needed
+```
+
+The Aventura format (`.av3d`) is a JSON text, one vertex or triangle per line, that keeps the whole tree of Elements with their **local** matrices, their vertices and normals, their triangles, colors and specular settings, and the table of their maps (textures, emission, specular and reflection maps), referred to by the path of their image relative to the model file, so that a model and its images can move together. Read back, a World gives the same image, pixel for pixel: the 20 scenes of the documentation are checked this way. Options (`SaveOptions`): gzip compression (`.av3d.gz`, or `compress(true)`; the reader recognizes it whatever the name), the textures computed by the program written as PNG images next to the model (`writeComputedMaps(true)`), and the rewriting of a file in a newer version of the format, which is never silent (an `UpgradeConfirmation` asks first). The reader refuses a broken file with a message that says where (`temple.av3d: element 'island20' > 'trees460', triangle 12: vertex index 40 out of range (0 to 35)`), and warns about what it does not know.
+
+The format 1.0 holds the World only: the camera, the lights and the atmosphere come with phase 3 of the plan, the built-in shapes written as their parameters with phase 2, OBJ and glTF with phase 4. The design (the format, its versions, the DTOs that keep the file and the engine apart, the tests) is described in [MODEL_FILE_IO.md](docs/MODEL_FILE_IO.md).
 
 ## Demos
 
@@ -612,7 +630,7 @@ The `aventura-demos/src/test/java/com/aventura/test` folder holds about eighty a
 mvn test
 ```
 
-The unit tests (JUnit 4, about 740 of them, in both modules) cover the math library (vectors, matrices, quaternions, translations, rotations, scalings, geometry tools, bounding boxes), the Z-buffer, elements, the lighting model (point and spot light attenuation and cone, the shadow maps of the spot and point lights, including the choice of the cube face, the soft shadow filter, the visible lights, the atmosphere with its haze and its fogs), the textures and their mipmaps, the statistics of a scene, the perspective bounds, a smoke render of every light type with and without shadows, off-screen renders of the rendering types checked pixel by pixel, the render context, the pure logic of the interactive demos, the examples of the [Geometry Cookbook](docs/GEOMETRY_COOKBOOK.md) and of the [Atmosphere Cookbook](docs/ATMOSPHERE_COOKBOOK.md), and the generation of the images of the documentation. They run without a display. A few placeholder tests that were never written are marked `@Ignore` so they show up as skipped rather than failing.
+The unit tests (JUnit 4, about 830 of them, in the three modules) cover the math library (vectors, matrices, quaternions, translations, rotations, scalings, geometry tools, bounding boxes), the Z-buffer, elements, the lighting model (point and spot light attenuation and cone, the shadow maps of the spot and point lights, including the choice of the cube face, the soft shadow filter, the visible lights, the atmosphere with its haze and its fogs), the textures and their mipmaps, the statistics of a scene, the perspective bounds, a smoke render of every light type with and without shadows, off-screen renders of the rendering types checked pixel by pixel, the render context, the pure logic of the interactive demos, the examples of the [Geometry Cookbook](docs/GEOMETRY_COOKBOOK.md) and of the [Atmosphere Cookbook](docs/ATMOSPHERE_COOKBOOK.md), the generation of the images of the documentation, and the model files (written, read back, written again to the same text and rendered again to the same image, pixel for pixel; every broken file refused with its message). They run without a display. A few placeholder tests that were never written are marked `@Ignore` so they show up as skipped rather than failing.
 
 ## Use cases
 
@@ -645,6 +663,16 @@ then declare the engine as a dependency (the demos are not needed):
 
 Or simply put `aventura-engine-3.5.0-SNAPSHOT.jar` on the classpath of your application: it has no dependency of its own.
 
+To save and load model files too, add the I/O module (it brings Gson with it):
+
+```xml
+<dependency>
+  <groupId>com.aventura</groupId>
+  <artifactId>aventura-io</artifactId>
+  <version>3.5.0-SNAPSHOT</version>
+</dependency>
+```
+
 ## Project layout
 
 ```
@@ -675,6 +703,7 @@ Aventura/
 - Lights are invisible by default. `RenderContext.setLightGlow(true)` draws a halo around point and spot lights (hidden by the objects in front of them); the sun (directional lights) is drawn as a disc and a halo in the sky, with a lens flare, and optionally light shafts; and the halos are not drawn in `LINE` rendering nor under an orthographic perspective.
 - The atmosphere has a haze that depends on the distance only (a single color for the whole sky, no warmer haze towards the sun, no mist in the valleys) and spherical fogs with a soft parabolic profile; the extinction is the same for the three color channels, nothing is lit by the sun through a fog (no light scattering, the fog has its own color) and the fogs do not fade the sun or the halos of the point lights. It is not drawn in `LINE` rendering nor under an orthographic perspective.
 - Textures are loaded from an image file or from a URL, such as a resource of the classpath (`new Texture(MyApp.class.getResource("/texture/moon.jpg"))`), as the demos do.
+- Model files (`aventura-io`) hold the World only, in format 1.0: not the camera, the lights nor the atmosphere (phase 3), the built-in shapes are read back as plain Elements with the same geometry (phase 2), and the only format is the Aventura one (OBJ and glTF: phase 4). See [MODEL_FILE_IO.md](docs/MODEL_FILE_IO.md).
 
 ## License
 
