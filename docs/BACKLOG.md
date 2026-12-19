@@ -339,6 +339,13 @@ Follow-ups identified while doing it:
   of `GearboxShowcase`. Next: a sky with a sun glow (lighter towards the sun), and the gradient in the outdoor demos
   (`TempleRuins`).
 
+- **What the `RenderContext` mixes.** It holds options of very different kinds: what the scene looks like (the
+  rendering type, the shadows, the textures and their mipmapping, the halos of the lights, the atmosphere, the sharp
+  edges), what depends on the machine (the number of rendering threads) and debug aids (the landmarks, the normals,
+  the light vectors). The model files of phase 3 save the first kind only (MODEL_FILE_IO.md §11). To think about:
+  a design that separates the look of the scene from the settings of the machine and from the debug aids, for
+  example a `RenderContext` made of a few smaller objects.
+
 ## 5b. Atmospheric perspective (distance fog)
 
 **Done (November 2026).** The haze of the distance: `World.setAtmosphere(Atmosphere)` (visibility, model
