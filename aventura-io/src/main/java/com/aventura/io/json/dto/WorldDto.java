@@ -35,11 +35,12 @@ import java.util.Map;
  * @param color              the color of the World, used by the Elements that have none; optional
  * @param backgroundColor    the color behind the scene; optional
  * @param backgroundGradient the gradient painted behind the scene instead of the background color; optional
+ * @param atmosphere         the air of the World: its haze and its fogs; optional (format 1.1)
  * @param maps               the maps (textures, emission, specular and reflection maps), each listed once under an
  *                           identifier ("m0", "m1"...) by which the Elements and the triangles refer to it; in the
  *                           order of the file (the reader fills a LinkedHashMap); optional
  * @param elements           the root Elements of the World, each with its sub-Elements
  */
 public record WorldDto(String name, String color, String backgroundColor, BackgroundGradientDto backgroundGradient,
-		Map<String, MapDto> maps, List<ElementDto> elements) {
+		AtmosphereDto atmosphere, Map<String, MapDto> maps, List<ElementDto> elements) {
 }

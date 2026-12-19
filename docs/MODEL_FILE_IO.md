@@ -85,14 +85,16 @@ and readability (phase 2).
 **What phase 1 keeps, measured on the scenes of the documentation** (December 2026, `DocumentationImages.scenes()`,
 each scene saved, read back and rendered again from the same camera, with the same lights): **the 20 scenes are
 saved and render the same image, pixel for pixel**, 10 of them once their atmosphere is taken away (the 5 views of
-`TempleRuins`, the haze and fog scenes). The 6 scenes with textures computed by the program (`TempleRuins`, the
+`TempleRuins`, the haze and fog scenes). Since format 1.1, which saves the atmosphere, **19 of the 20 render the same
+image with it**; the last one, `ground_mist`, has a kind of fog of its own (`GroundMist`, the example of the
+Atmosphere Cookbook), which the writer refuses (see section 4). The 6 scenes with textures computed by the program (`TempleRuins`, the
 metals) need the option `SaveOptions.writeComputedMaps()`, which writes these textures as PNG images next to the
 model (below). From a few KB to 16.6 MB per file (`TempleRuins`, 57,000 triangles, uncompressed; 1.1 MB with gzip).
 What phase 1 does not keep:
 
 | Not kept | Effect | When |
 |---|---|---|
-| The **atmosphere** of the `World` (haze, fogs) | Written without it, silently in the library; the `SceneViewer` says so when it saves. The 5 scenes with an atmosphere render the same image once it is taken away | Phase 3 |
+| The **atmosphere** of the `World` (haze, fogs) | Written without it in format 1.0. **Kept since format 1.1** (phase 3), but for a kind of fog of the application, other than `SphericalFog`, which is refused | Phase 3: done |
 | The **camera** and the **lights** | Not part of the `World`: a model opened in the `SceneViewer` gets a default lighting (`fileLighting()`: the sun of `UrbanScape`, with its 2000 pixel, filtered shadow map) and a camera that sees it whole. The settings of the lights matter as much as their direction: with the default map of the engine (1000 pixels, hard), the shadows of a model opened showed steps that the original did not have | Phase 3 |
 | The **class** of the shapes | A `Sphere` is read back as a plain `Element` with the same geometry: same image, but it cannot be rebuilt (`rebuild()` would empty it) | Phase 2 |
 
@@ -210,7 +212,12 @@ at **1.0**:
   with a warning, an element where a triangle shaded with the normals of its vertices (not `faceNormal`) uses a
   vertex without normal. A vertex without normal that no such triangle uses is kept as it is (`ConeFrustum` keeps
   an unused summit).
-- Every released version of the format is described in this document, with its changes.
+- Every released version of the format is described in this document, with its changes:
+
+  | Version | Changes | Since |
+  |---|---|---|
+  | **1.0** | The World: its tree of Elements, their local matrices, vertices, normals, triangles, colors, specular settings and maps; the table of the maps; the background of the World | Aventura 3.5.0 |
+  | **1.1** | The atmosphere of the World (`world.atmosphere`: the haze, the spherical fogs, the switches of the two branches); to come in the same version: the lighting, the cameras, the renderings and the shots (phase 3) | Aventura 3.6.0 (in progress) |
 
 ### Reading and rewriting older files
 
@@ -286,8 +293,14 @@ other, and **shots** that combine them:
   the third sub-element of the first root element), not by its name, which may not be unique in a file written by
   hand.
 - The fogs are extensible (`Fog` is abstract): only `SphericalFog` (`"type": "sphere"`) is known; another kind of
-  fog is refused by the writer, with a message that names it. A registry of the types may come with the one of the
-  shapes of phase 2.
+  fog is refused by the writer, with a message that names it (the `GroundMist` of the Atmosphere Cookbook). A
+  registry of the types may come with the one of the shapes of phase 2.
+- The **switches** of the two branches of an atmosphere (`Atmosphere.setHaze(boolean)`, `setFog(boolean)`) are
+  private in the engine, which only tells whether a branch is drawn (`isHaze()`, `isFog()`): drawn needs the switch
+  on and an effect of the branch enabled. The writer can therefore tell a switch that is off (`"hazeOn": false`,
+  `"fogOn": false`) only when its branch has an enabled effect; otherwise it writes the switch as on, its default.
+  The image is the same either way, since nothing of that branch is drawn. (Decided December 2026, rather than two
+  more getters in the engine.)
 - Not written: what depends on the machine or the screen (section 1).
 
 The triangle winding is preserved as written (the face normal depends on it, see BACKLOG §5 about
@@ -562,7 +575,7 @@ Each step ends with `mvn test` green (engine, and I/O module once it exists).
 12. **Phase 3**: the scene (format 1.1, section 4), in five steps, each with `mvn test` green:
     1. **Engine getters**: `Light.getIntensity()` and `ShadowingLight.getShadowingBoxType()`, with unit tests
        (section 7).
-    2. **Atmosphere**: the `atmosphere` entry of `world` (haze, spherical fogs, their switches). Round trip: the 10
+    2. **Done (December 2026).** **Atmosphere**: the `atmosphere` entry of `world` (haze, spherical fogs, their switches). Round trip: the 10
        scenes of the documentation with an atmosphere render the same image, pixel for pixel, with it.
     3. **Lighting**: the four kinds of lights, their colors and intensities, their shadow settings (cast or not, size
        of the map, filter, back-face culling, the box covered, the element covered by its path of indices) and their
