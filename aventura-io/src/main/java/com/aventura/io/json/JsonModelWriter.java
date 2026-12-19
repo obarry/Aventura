@@ -25,6 +25,7 @@
  */
 package com.aventura.io.json;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
@@ -34,7 +35,11 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Locale;
+import java.util.Map;
 import java.util.zip.GZIPOutputStream;
+
+import javax.imageio.ImageIO;
 
 import com.aventura.io.FormatVersion;
 import com.aventura.io.ModelDocument;
@@ -44,6 +49,7 @@ import com.aventura.io.ModelWriter;
 import com.aventura.io.SaveOptions;
 import com.aventura.io.UpgradeConfirmation;
 import com.aventura.io.json.dto.ModelFileDto;
+import com.aventura.model.texture.Texture;
 import com.aventura.model.world.World;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
@@ -60,7 +66,9 @@ import com.google.gson.JsonElement;
  * file in one move. A failure leaves the old file as it was.
  * <p>
  * Saving a document over its own source file, when that file is in another version of the format, follows the
- * {@link com.aventura.io.UpgradePolicy} of the options.
+ * {@link com.aventura.io.UpgradePolicy} of the options. With {@link SaveOptions#writeComputedMaps(boolean)}, the maps
+ * that have no image file (computed texel by texel, or read from a jar) are written as PNG images in a folder next to
+ * the model ({@code temple.maps/}), before the model itself.
  */
 public class JsonModelWriter implements ModelWriter {
 
@@ -85,12 +93,17 @@ public class JsonModelWriter implements ModelWriter {
 		if (rewrite) checkUpgrade(target, document.getSourceVersion(), options);
 
 		// Everything that can be refused is refused here, before the file is touched
-		String text = text(document.getWorld(), target.getParent());
+		ModelToDto mapper = new ModelToDto(target.getParent(),
+				options.isWriteComputedMaps() ? mapsFolderName(target) : null);
+		String text = text(mapper, document.getWorld());
 
 		if (rewrite && options.isKeepBackup()) {
 			Files.copy(target, target.resolveSibling(target.getFileName() + ".bak"),
 					StandardCopyOption.REPLACE_EXISTING);
 		}
+		// The maps without image file first: the model refers to them
+		writeMaps(mapper.exportedMaps(), target.getParent());
+
 		boolean compress = options.isCompress() || target.getFileName().toString().endsWith(".gz");
 		Path temporary = Files.createTempFile(target.getParent(), target.getFileName().toString(), ".tmp");
 		try {
@@ -118,7 +131,17 @@ public class JsonModelWriter implements ModelWriter {
 	 * @throws ModelIOException if the World cannot be saved in this format
 	 */
 	String text(World world, Path folder) throws ModelIOException {
-		ModelFileDto dto = new ModelToDto(folder).toDto(world, generator());
+		return text(new ModelToDto(folder), world);
+	}
+
+	/**
+	 * @param mapper the mapper, which keeps the maps to write next to the model
+	 * @param world  the World to write
+	 * @return the text of the file
+	 * @throws ModelIOException if the World cannot be saved in this format
+	 */
+	private String text(ModelToDto mapper, World world) throws ModelIOException {
+		ModelFileDto dto = mapper.toDto(world, generator());
 		JsonElement tree;
 		try {
 			tree = gson.toJsonTree(dto);
@@ -127,6 +150,49 @@ public class JsonModelWriter implements ModelWriter {
 			throw new ModelIOException("The World holds a value JSON cannot write: " + e.getMessage(), e);
 		}
 		return printer.print(tree);
+	}
+
+	/**
+	 * @param model the model file
+	 * @return the name of the folder of its maps without image file: its name without the extension of the format,
+	 *         followed by ".maps" ("temple.av3d" and "temple.av3d.gz" give "temple.maps")
+	 */
+	static String mapsFolderName(Path model) {
+		String name = model.getFileName().toString();
+		String lower = name.toLowerCase(Locale.ROOT);
+		if (lower.endsWith(Av3dFormat.COMPRESSED_EXTENSION)) {
+			name = name.substring(0, name.length() - Av3dFormat.COMPRESSED_EXTENSION.length());
+		} else if (lower.endsWith(Av3dFormat.EXTENSION)) {
+			name = name.substring(0, name.length() - Av3dFormat.EXTENSION.length());
+		} else if (name.lastIndexOf('.') > 0) {
+			name = name.substring(0, name.lastIndexOf('.'));
+		}
+		return name + ".maps";
+	}
+
+	/**
+	 * Writes the maps without image file as PNG images, a lossless format: each texel (x, y) is the pixel (x, y) of the
+	 * image, as the Texture reads it back with its default direction and orientations. Their colors only: the engine
+	 * does not use the alpha of the texels.
+	 * @param maps   the maps, with their path relative to the folder of the model
+	 * @param folder the folder of the model file
+	 */
+	private static void writeMaps(Map<Texture, String> maps, Path folder) throws IOException {
+		for (Map.Entry<Texture, String> entry : maps.entrySet()) {
+			Texture map = entry.getKey();
+			Path png = folder.resolve(entry.getValue());
+			Files.createDirectories(png.getParent());
+			int width = map.getWidth(), height = map.getHeight();
+			int[] rgb = new int[width * height];
+			for (int y = 0; y < height; y++) {
+				for (int x = 0; x < width; x++) rgb[y * width + x] = map.getColor(x, y).getRGB();
+			}
+			BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+			image.setRGB(0, 0, width, height, rgb, 0, width);
+			if (!ImageIO.write(image, "png", png.toFile())) {
+				throw new IOException("No PNG writer to write the map '" + map.getName() + "' to " + png);
+			}
+		}
 	}
 
 	/**

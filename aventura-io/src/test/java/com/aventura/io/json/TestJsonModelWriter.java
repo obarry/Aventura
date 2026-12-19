@@ -37,6 +37,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 import java.util.zip.GZIPInputStream;
 
 import javax.imageio.ImageIO;
@@ -287,6 +290,101 @@ public class TestJsonModelWriter {
 		} catch (java.nio.file.NoSuchFileException expected) {
 			// The message names the folder, not a temporary file
 			assertEquals(file.getParent().toString(), expected.getFile());
+		}
+	}
+
+	// --- Maps without image file, written next to the model (SaveOptions.writeComputedMaps()) ---
+
+	/** A small texture computed texel by texel, every texel of another color */
+	private static Texture computed(String name, int seed) {
+		Texture t = new Texture(5, 3);
+		for (int y = 0; y < 3; y++) {
+			for (int x = 0; x < 5; x++) t.setColor(x, y, new Color((x * 50 + seed) % 256, (y * 80 + seed) % 256, seed));
+		}
+		return t.setName(name);
+	}
+
+	/** A Texture read from a jar, which a model cannot refer to by a path */
+	private Texture fromJar() throws IOException {
+		Path jar = temp.getRoot().toPath().resolve("textures.jar");
+		BufferedImage image = new BufferedImage(4, 2, BufferedImage.TYPE_INT_RGB);
+		image.setRGB(3, 1, 0x123456);
+		try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {
+			out.putNextEntry(new JarEntry("texture/marble.png"));
+			ImageIO.write(image, "png", out);
+			out.closeEntry();
+		}
+		return new Texture(new java.net.URL("jar:" + jar.toUri() + "!/texture/marble.png"));
+	}
+
+	private static void assertSameTexels(Texture expected, Texture actual) {
+		assertEquals(expected.getWidth(), actual.getWidth());
+		assertEquals(expected.getHeight(), actual.getHeight());
+		for (int y = 0; y < expected.getHeight(); y++) {
+			for (int x = 0; x < expected.getWidth(); x++) {
+				assertEquals("texel " + x + ", " + y, expected.getColor(x, y), actual.getColor(x, y));
+			}
+		}
+	}
+
+	@Test
+	public void testMapsFolderName() {
+		assertEquals("temple.maps", JsonModelWriter.mapsFolderName(Path.of("models", "temple.av3d")));
+		assertEquals("temple.maps", JsonModelWriter.mapsFolderName(Path.of("temple.AV3D.gz")));
+		assertEquals("scene.v2.maps", JsonModelWriter.mapsFolderName(Path.of("scene.v2.json")));
+	}
+
+	@Test
+	public void testComputedMapsWrittenNextToTheModel() throws IOException {
+		World world = square();
+		Element square = world.getElement(0).getSubElements().get(0);
+		Texture foliage = computed("foliage (computed)", 7);
+		Texture other = computed("foliage (computed)", 99); // the same name: another file
+		Texture marble = fromJar();
+		marble.setWrapMode(SurfaceMap.WrapMode.REPEAT);
+		square.setEmissionMap(foliage);
+		square.setSpecularMap(other);
+		square.getTriangle(0).setTexture(marble, new Vector4(0, 0, 0, 1), new Vector4(1, 0, 0, 1), new Vector4(1, 1, 0, 1));
+
+		// Refused by default, with a message that names the option
+		Path file = temp.getRoot().toPath().resolve("square.av3d");
+		try {
+			writer.write(world, file, new SaveOptions());
+			fail("refused without the option");
+		} catch (ModelIOException expected) {
+			assertTrue(expected.getMessage(), expected.getMessage().contains("writeComputedMaps"));
+			assertFalse(Files.exists(file));
+		}
+
+		writer.write(world, file, new SaveOptions().writeComputedMaps(true));
+		ModelFileDto dto = gson.fromJson(Files.readString(file), ModelFileDto.class);
+		// In the order the writer meets them: the texture of the triangle, then the maps of the element
+		Map<String, MapDto> maps = dto.world().maps();
+		assertEquals("square.maps/marble.png", maps.get("m0").path());
+		assertEquals("REPEAT", maps.get("m0").wrap());
+		assertEquals("square.maps/foliage_computed.png", maps.get("m1").path());
+		assertEquals("foliage (computed)", maps.get("m1").name()); // the name of the map, not of its file
+		assertEquals("square.maps/foliage_computed-2.png", maps.get("m2").path());
+		assertTrue(Files.exists(temp.getRoot().toPath().resolve("square.maps/foliage_computed.png")));
+
+		// Read back: the same texels, the same names
+		Element read = new JsonModelReader().read(file).getWorld().getElement(0).getSubElements().get(0);
+		assertSameTexels(foliage, read.getEmissionMap());
+		assertEquals("foliage (computed)", read.getEmissionMap().getName());
+		assertSameTexels(other, read.getSpecularMap());
+		assertSameTexels(marble, read.getTriangle(0).getTexture());
+		assertEquals(SurfaceMap.WrapMode.REPEAT, read.getTriangle(0).getTexture().getWrapMode());
+	}
+
+	@Test
+	public void testComputedMapsNotWrittenToAStream() throws IOException {
+		World world = square();
+		world.getElement(0).getSubElements().get(0).setEmissionMap(computed("glow", 1));
+		try {
+			writer.write(world, new ByteArrayOutputStream(), temp.getRoot().toPath());
+			fail("a stream has no file next to which the maps could be written");
+		} catch (ModelIOException expected) {
+			assertTrue(expected.getMessage(), expected.getMessage().contains("texel by texel"));
 		}
 	}
 

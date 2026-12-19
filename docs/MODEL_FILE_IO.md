@@ -80,16 +80,18 @@ Raw geometry is the safe baseline (phase 1); the parameters of the shapes are an
 and readability (phase 2).
 
 **What phase 1 keeps, measured on the scenes of the documentation** (December 2026, `DocumentationImages.scenes()`,
-each scene saved, read back and rendered again from the same camera, with the same lights): of the 20 scenes, **14
-are saved and render the same image, pixel for pixel**, from a few KB to 3.5 MB per file (the fractal landscapes,
-uncompressed). What phase 1 does not keep:
+each scene saved, read back and rendered again from the same camera, with the same lights): **the 20 scenes are
+saved and render the same image, pixel for pixel**, 10 of them once their atmosphere is taken away (the 5 views of
+`TempleRuins`, the haze and fog scenes). The 6 scenes with textures computed by the program (`TempleRuins`, the
+metals) need the option `SaveOptions.writeComputedMaps()`, which writes these textures as PNG images next to the
+model (below). From a few KB to 16.6 MB per file (`TempleRuins`, 57,000 triangles, uncompressed; 1.1 MB with gzip).
+What phase 1 does not keep:
 
 | Not kept | Effect | When |
 |---|---|---|
 | The **atmosphere** of the `World` (haze, fogs) | Written without it, silently in the library; the `SceneViewer` says so when it saves. The 5 scenes with an atmosphere render the same image once it is taken away | Phase 3 |
 | The **camera** and the **lights** | Not part of the `World`: a model opened in the `SceneViewer` gets a default lighting (`fileLighting()`: the sun of `UrbanScape`, with its 2000 pixel, filtered shadow map) and a camera that sees it whole. The settings of the lights matter as much as their direction: with the default map of the engine (1000 pixels, hard), the shadows of a model opened showed steps that the original did not have | Phase 3 |
 | The **class** of the shapes | A `Sphere` is read back as a plain `Element` with the same geometry: same image, but it cannot be rebuilt (`rebuild()` would empty it) | Phase 2 |
-| A **texture computed texel by texel** (the foliage of `TempleRuins`, the studio of the metals) | Refused with a message that names the element and the map: no image file to refer to. 6 scenes are refused | Open: save the image first, or embed it |
 
 ---
 
@@ -113,6 +115,14 @@ Design rules:
   with `/` separators on every platform (so a model and its textures can move together, and the same file reads
   on Windows, Linux and macOS). The reader resolves it against the folder of the model file, not against the
   working directory.
+- **A texture without an image file** to refer to, computed texel by texel by the program (the foliage of
+  `TempleRuins`) or read from a jar or the network, is refused by default. With `SaveOptions.writeComputedMaps(true)`
+  the writer writes it as a **PNG image** (lossless) in a folder next to the model, named after it
+  (`temple.av3d` → `temple.maps/foliage_computed.png`), and refers to it there like to any image; its `name` entry
+  keeps the name of the map (`"foliage (computed)"`). Each texel (x, y) is the pixel (x, y) of the image, as a
+  `Texture` reads it back with its default direction and orientations: the colors read back are the same. The alpha
+  of the texels is not kept, since the engine does not use it. The images are written before the model, which
+  refers to them. A texture is still never embedded in the model file itself.
 - The file extension is **`.av3d`**; the content is JSON text, with `"format": "AVENTURA3D"`.
 
 Sketch of a file (phase 1, format 1.0). Each JSON object is a record of `com.aventura.io.json.dto`, named after
@@ -573,10 +583,11 @@ version; an entry the DTOs have no place for (with its path, `world.elements[0].
 had to be computed again because a triangle uses a vertex without normal.
 
 The **writer** throws `ModelUpgradeRefusedException` when the upgrade of an older (or newer-minor) file over
-itself is refused, and `ModelIOException` for a texture that has no source file (created programmatically),
-for a texture whose path cannot be made relative to the model file (for example another drive on Windows), for a
-texture read from a URL that is not a file (a jar, the network: a resource of the classpath is accepted when it is a
-file, as when the application runs from its classes), and for a value JSON cannot write (NaN, infinity); nothing is
+itself is refused, and `ModelIOException` for a texture that has no source file (created programmatically) or
+that was read from a URL that is not a file, unless the option `writeComputedMaps()` writes it next to the model,
+for a texture whose path cannot be made relative to the model file (for example another drive on Windows; a
+resource of the classpath is accepted when it is a file, as when the application runs from its classes), and for a
+value JSON cannot write (NaN, infinity); nothing is
 written silently with a path that would not read back, and a refused save leaves the file untouched. A model file
 whose folder does not exist is refused with a `NoSuchFileException` that names the folder (the writer does not
 create folders, as a "Save" usually does not).
@@ -591,7 +602,8 @@ older reader. A cycle cannot occur since the tree is written as nested objects.
 **Decided**
 
 - Textures are **not embedded**: they are referenced by a path **relative to the model file**, written with `/`.
-  A texture without a source file cannot be saved.
+  A texture without a source file is refused, unless `SaveOptions.writeComputedMaps()` writes it as a PNG image next
+  to the model (decided December 2026: the demos rely on computed textures).
 - Every file carries the signature **`AVENTURA3D`** and a format version **`major.minor`**, starting at `1.0`
   ([versioning policy](#versioning-policy)).
 - Older files are **read by default**; **rewriting** one over itself in the current version needs an explicit
@@ -635,9 +647,14 @@ older reader. A cycle cannot occur since the tree is written as nested objects.
   the same view back: a model of `UrbanScape` opened in the `SceneViewer` (December 2026), with a near plane at a
   tenth of the distance of the camera, lost the walls the camera came close to much sooner than the original scene,
   whose near plane is at 1 (fixed since in `SceneViewer.fileScene()`: the near plane is in proportion to the size
-  of the model). Proposal, to be discussed: the camera of phase 3 holds its field of view and its near and far
-  planes (and the type of projection), while the size of the image in pixels stays the choice of the application,
-  which knows its window.
+  of the model). That fix does not hold for every scene: `TempleRuins` opened from a file has a bounding box of
+  9,000 × 9,000 m (the sea goes to the horizon) around an island of some fifty meters, so the camera framed on the
+  box starts 32 km away with a near plane at 318 m, against 0.10 m in the original scene, and the island goes behind
+  the near plane as soon as the camera comes close to it. No rule drawn from the geometry alone can tell that the
+  subject is the island and not the sea: only the camera of the scene knows it. Left as it is until phase 3 (a near
+  plane that follows the zoom in the `SceneViewer` would be code thrown away by phase 3). Proposal, to be discussed:
+  the camera of phase 3 holds its field of view and its near and far planes (and the type of projection), while the
+  size of the image in pixels stays the choice of the application, which knows its window.
 
 - **glTF 2.0 and OBJ, in which order?** The earlier analysis of the geometry module recommended glTF as *the* standard format. The decision taken here is that the Aventura format comes first (it holds everything), and that glTF and OBJ come in phase 4. Proposal: OBJ first (a day of work, a good test of the reader/writer registry with a second format), then glTF (`.glb` first, since it is a single file; `.gltf` with external textures follows the same relative-path rule as `.av3d`). To be confirmed when phase 1 is done.
 - **Ids.** `Element` ids are assigned by a static counter and are not stable between runs; they are not

@@ -42,10 +42,11 @@ public final class SaveOptions {
 	private UpgradeConfirmation upgradeConfirmation;
 	private boolean keepBackup;
 	private boolean compress;
+	private boolean writeComputedMaps;
 
 	/**
 	 * Options with the defaults: {@link UpgradePolicy#ASK} without confirmation (so a rewrite in another version is
-	 * refused), no backup, no compression.
+	 * refused), no backup, no compression, no map written next to the model.
 	 */
 	public SaveOptions() {
 	}
@@ -94,6 +95,22 @@ public final class SaveOptions {
 	}
 
 	/**
+	 * A model file refers to its maps (textures, emission, specular and reflection maps) by the path of their image. A
+	 * map that has no image file a model can refer to, because it was computed texel by texel by the program (the
+	 * foliage of TempleRuins) or read from a jar or the network, cannot be saved: by default the save is refused,
+	 * with a message that names it. With this option, each such map is written as a PNG image (lossless) in a folder
+	 * next to the model file, named after it ({@code temple.av3d} gives {@code temple.maps/foliage.png}), and the model
+	 * refers to it there, as to any image. The texels read back are the very same colors (the alpha of the texels,
+	 * which the engine does not use, is not kept).
+	 * @param write true to write the maps without image file next to the model (default false: refused)
+	 * @return these options
+	 */
+	public SaveOptions writeComputedMaps(boolean write) {
+		this.writeComputedMaps = write;
+		return this;
+	}
+
+	/**
 	 * @return what a save does when it would rewrite a file in another version of its format
 	 */
 	public UpgradePolicy getUpgradePolicy() {
@@ -119,5 +136,12 @@ public final class SaveOptions {
 	 */
 	public boolean isCompress() {
 		return compress;
+	}
+
+	/**
+	 * @return true if the maps without image file are written as PNG images next to the model file
+	 */
+	public boolean isWriteComputedMaps() {
+		return writeComputedMaps;
 	}
 }
