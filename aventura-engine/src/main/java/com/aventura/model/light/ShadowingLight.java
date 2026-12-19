@@ -957,6 +957,16 @@ public abstract class ShadowingLight extends Light {
 		return shadowingElement;
 	}
 
+	/**
+	 * @return the kind of box the shadow map of this light covers: SHADOWING_BOX_WORLD (the default),
+	 *         SHADOWING_BOX_ELEMENT (set by setShadowingElement()), or SHADOWING_BOX_VIEWFRUSTUM or
+	 *         SHADOWING_BOX_SPECIFIC (given to a constructor; see toStringShadowingBoxType())
+	 * @since 3.6
+	 */
+	public int getShadowingBoxType() {
+		return shadowingBox_type;
+	}
+
 	// ------------------------------------------------------------------
 	// Casting shadows or not
 	// ------------------------------------------------------------------

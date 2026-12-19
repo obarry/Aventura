@@ -179,7 +179,17 @@ public abstract class Light {
 	public abstract void setLightVector(Vector3 light);
 
 	// Set this Light's intensity
-	public abstract void setIntensity(float intensity);		
+	public abstract void setIntensity(float intensity);
+
+	/**
+	 * @return the intensity of this light, as given to its constructor or to setIntensity(): for a point or a spot
+	 *         light, the intensity at the light itself, before the attenuation with the distance and the cone, which
+	 *         getIntensity(Vector4) applies at a point
+	 * @since 3.6
+	 */
+	public float getIntensity() {
+		return intensity;
+	}
 
 	// Get color of light
 	public Color getLightColor() {
