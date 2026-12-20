@@ -28,20 +28,25 @@ package com.aventura.io;
 import java.nio.file.Path;
 import java.util.List;
 
+import com.aventura.model.light.Lighting;
 import com.aventura.model.world.World;
 
 /**
- * A World with what is known of the file it came from: the result of a read, and what a save writes.
+ * A World, the scene around it, and what is known of the file it came from: the result of a read, and what a save
+ * writes. The scene is what the engine keeps out of the World (format 1.1): the lighting, null when the document has
+ * none.
  * <p>
  * A read does not return a bare World because the saves that follow need to know where it came from: saving a
  * document over its own source file in another version of the format is an upgrade, which is never silent (see
  * {@link UpgradePolicy}). A World that was never read from a file is a new document, without source.
  * <p>
- * Immutable: the World itself can be changed (it is the scene), the facts about its file cannot.
+ * Immutable: the World and the lighting themselves can be changed (they are the scene), the facts about the file
+ * cannot.
  */
 public final class ModelDocument {
 
 	private final World world;
+	private final Lighting lighting;
 	private final Path sourceFile;
 	private final FormatVersion sourceVersion;
 	private final String generator;
@@ -60,18 +65,37 @@ public final class ModelDocument {
 	 */
 	public ModelDocument(World world, Path sourceFile, FormatVersion sourceVersion, String generator,
 			List<String> warnings) {
+		this(world, null, sourceFile, sourceVersion, generator, warnings);
+	}
+
+	/**
+	 * A document read from a file, with its lighting.
+	 * @param world         the World read
+	 * @param lighting      the lighting read, or null if the file has none
+	 * @param sourceFile    the file it was read from, or null if it was read from a stream
+	 * @param sourceVersion the version of the format the file is in
+	 * @param generator     the program that wrote the file, as it says (informational only), or null if it does not
+	 *                      say
+	 * @param warnings      what the reader noticed without refusing the file; copied
+	 * @throws NullPointerException if the World, the version or the list of warnings is null
+	 * @since 3.6
+	 */
+	public ModelDocument(World world, Lighting lighting, Path sourceFile, FormatVersion sourceVersion,
+			String generator, List<String> warnings) {
 		if (world == null) throw new NullPointerException("The World of a document cannot be null");
 		if (sourceVersion == null) throw new NullPointerException("A document read from a file has a format version");
 		this.world = world;
+		this.lighting = lighting;
 		this.sourceFile = sourceFile;
 		this.sourceVersion = sourceVersion;
 		this.generator = generator;
 		this.warnings = List.copyOf(warnings);
 	}
 
-	private ModelDocument(World world) {
+	private ModelDocument(World world, Lighting lighting) {
 		if (world == null) throw new NullPointerException("The World of a document cannot be null");
 		this.world = world;
+		this.lighting = lighting;
 		this.sourceFile = null;
 		this.sourceVersion = null;
 		this.generator = null;
@@ -84,7 +108,18 @@ public final class ModelDocument {
 	 * @throws NullPointerException if the World is null
 	 */
 	public static ModelDocument newDocument(World world) {
-		return new ModelDocument(world);
+		return new ModelDocument(world, null);
+	}
+
+	/**
+	 * @param world    a World built by the program, never read from a file
+	 * @param lighting its lighting, or null
+	 * @return a new document for them, without source: saving it is never an upgrade
+	 * @throws NullPointerException if the World is null
+	 * @since 3.6
+	 */
+	public static ModelDocument newDocument(World world, Lighting lighting) {
+		return new ModelDocument(world, lighting);
 	}
 
 	/**
@@ -92,6 +127,15 @@ public final class ModelDocument {
 	 */
 	public World getWorld() {
 		return world;
+	}
+
+	/**
+	 * @return the lighting of the scene, or null if the document has none (a file of format 1.0, or a file written
+	 *         without lighting)
+	 * @since 3.6
+	 */
+	public Lighting getLighting() {
+		return lighting;
 	}
 
 	/**

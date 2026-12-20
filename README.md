@@ -65,7 +65,7 @@ The same scenes can be explored in a Swing window with `com.aventura.demo.SceneV
 mvn test-compile exec:java -Dexec.mainClass=com.aventura.demo.SceneViewer -Dexec.args=urbanscape_flight
 ```
 
-Drag the mouse to turn the camera around the point it looks at, use the wheel to come closer or move away. The menus switch between the scenes, the rendering types and the shadows, soft shadows, textures, landmarks, light glow, light shafts, atmosphere, haze and fog options, reset the camera (Ctrl+R) and save the image shown (Ctrl+S). The *File* menu saves the World of the scene shown as a model file (Ctrl+Shift+S) and opens a model file (Ctrl+O), which is added to the scenes (see [Model files](#model-files)). Rendering runs in a background thread, so the window stays responsive with slow scenes. A scene added to `DocumentationImages.scenes()` (a `DemoScene`: world, lights, camera position, rendering and perspective contexts) is available in the viewer without any other code.
+Drag the mouse to turn the camera around the point it looks at, use the wheel to come closer or move away. The menus switch between the scenes, the rendering types and the shadows, soft shadows, textures, landmarks, light glow, light shafts, atmosphere, haze and fog options, reset the camera (Ctrl+R) and save the image shown (Ctrl+S). The *File* menu saves the World and the lighting of the scene shown as a model file (Ctrl+Shift+S) and opens a model file (Ctrl+O), lit by its own lighting (or a default one if it has none), which is added to the scenes (see [Model files](#model-files)). Rendering runs in a background thread, so the window stays responsive with slow scenes. A scene added to `DocumentationImages.scenes()` (a `DemoScene`: world, lights, camera position, rendering and perspective contexts) is available in the viewer without any other code.
 
 ## Quick start
 
@@ -520,7 +520,7 @@ For each frame, every element's vertices are moved through its transformation ch
 | `com.aventura.engine` | `RenderEngine`, `TriangleRasterizer`, `ZBuffer`, fragment consumers |
 | `com.aventura.view` | `GUIView` (abstract display), `ImageView` (GUI-independent images), `SwingView`, `MapView` (maps of values) |
 | `com.aventura.demo` | Demo applications (module `aventura-demos`) |
-| `com.aventura.io` | Model files (module `aventura-io`): `ModelFiles` (load, save), `ModelFormats`, `ModelReader` / `ModelWriter`, `ModelDocument`, `SaveOptions` |
+| `com.aventura.io` | Model files (module `aventura-io`): `ModelFiles` (load, save), `ModelFormats`, `ModelReader` / `ModelWriter`, `ModelDocument` (the World and its lighting), `SaveOptions` |
 | `com.aventura.io.json` | The Aventura format `.av3d`: `JsonModelReader`, `JsonModelWriter`, and its DTOs (`dto`) |
 
 ### Rendering options
@@ -574,11 +574,14 @@ ModelFiles.save(world, Path.of("temple.av3d"));                    // a World bu
 
 ModelDocument document = ModelFiles.load(Path.of("temple.av3d"));   // the World, and where it came from
 World world = document.getWorld();                                  // ready to render: no build() needed
+
+ModelFiles.save(ModelDocument.newDocument(world, lighting), Path.of("temple.av3d"));  // with its lighting
+Lighting lit = document.getLighting();                              // the lighting read, null if the file has none
 ```
 
 The Aventura format (`.av3d`) is a JSON text, one vertex or triangle per line, that keeps the whole tree of Elements with their **local** matrices, their vertices and normals, their triangles, colors and specular settings, and the table of their maps (textures, emission, specular and reflection maps), referred to by the path of their image relative to the model file, so that a model and its images can move together. Read back, a World gives the same image, pixel for pixel: the 20 scenes of the documentation are checked this way. Options (`SaveOptions`): gzip compression (`.av3d.gz`, or `compress(true)`; the reader recognizes it whatever the name), the textures computed by the program written as PNG images next to the model (`writeComputedMaps(true)`), and the rewriting of a file in a newer version of the format, which is never silent (an `UpgradeConfirmation` asks first). The reader refuses a broken file with a message that says where (`temple.av3d: element 'island20' > 'trees460', triangle 12: vertex index 40 out of range (0 to 35)`), and warns about what it does not know.
 
-The file holds the World, with its atmosphere since format 1.1; the camera and the lights come with phase 3 of the plan, the built-in shapes written as their parameters with phase 2, OBJ and glTF with phase 4. The design (the format, its versions, the DTOs that keep the file and the engine apart, the tests) is described in [MODEL_FILE_IO.md](docs/MODEL_FILE_IO.md).
+The file holds the World, with its atmosphere and, next to it, the lighting of the scene (every kind of light with its shadow settings and its appearance) since format 1.1; the cameras and the rendering settings come with the rest of phase 3 of the plan, the built-in shapes written as their parameters with phase 2, OBJ and glTF with phase 4. The design (the format, its versions, the DTOs that keep the file and the engine apart, the tests) is described in [MODEL_FILE_IO.md](docs/MODEL_FILE_IO.md).
 
 ## Demos
 
@@ -703,7 +706,7 @@ Aventura/
 - Lights are invisible by default. `RenderContext.setLightGlow(true)` draws a halo around point and spot lights (hidden by the objects in front of them); the sun (directional lights) is drawn as a disc and a halo in the sky, with a lens flare, and optionally light shafts; and the halos are not drawn in `LINE` rendering nor under an orthographic perspective.
 - The atmosphere has a haze that depends on the distance only (a single color for the whole sky, no warmer haze towards the sun, no mist in the valleys) and spherical fogs with a soft parabolic profile; the extinction is the same for the three color channels, nothing is lit by the sun through a fog (no light scattering, the fog has its own color) and the fogs do not fade the sun or the halos of the point lights. It is not drawn in `LINE` rendering nor under an orthographic perspective.
 - Textures are loaded from an image file or from a URL, such as a resource of the classpath (`new Texture(MyApp.class.getResource("/texture/moon.jpg"))`), as the demos do.
-- Model files (`aventura-io`) hold the World and its atmosphere (format 1.1, but for a kind of fog of the application): not yet the camera and the lights (phase 3), the built-in shapes are read back as plain Elements with the same geometry (phase 2), and the only format is the Aventura one (OBJ and glTF: phase 4). See [MODEL_FILE_IO.md](docs/MODEL_FILE_IO.md).
+- Model files (`aventura-io`) hold the World, its atmosphere and its lighting (format 1.1, but for a kind of fog or of light of the application): not yet the cameras (phase 3), the built-in shapes are read back as plain Elements with the same geometry (phase 2), and the only format is the Aventura one (OBJ and glTF: phase 4). See [MODEL_FILE_IO.md](docs/MODEL_FILE_IO.md).
 
 ## License
 

@@ -70,6 +70,18 @@ public interface ModelWriter {
 	}
 
 	/**
+	 * Writes a document to a stream, uncompressed: its World and the scene it carries (the lighting). The stream is
+	 * not closed: the caller opened it, the caller closes it.
+	 * @param document the document to write
+	 * @param out      the stream to write to
+	 * @param folder   the folder the paths of the textures are made relative to (where the model will live)
+	 * @throws ModelIOException if the document cannot be saved in this format
+	 * @throws IOException      if the stream cannot be written
+	 * @since 3.6
+	 */
+	void write(ModelDocument document, OutputStream out, Path folder) throws IOException;
+
+	/**
 	 * Writes a World to a stream, uncompressed. The stream is not closed: the caller opened it, the caller closes it.
 	 * @param world  the World to write
 	 * @param out    the stream to write to
@@ -77,5 +89,7 @@ public interface ModelWriter {
 	 * @throws ModelIOException if the World cannot be saved in this format
 	 * @throws IOException      if the stream cannot be written
 	 */
-	void write(World world, OutputStream out, Path folder) throws IOException;
+	default void write(World world, OutputStream out, Path folder) throws IOException {
+		write(ModelDocument.newDocument(world), out, folder);
+	}
 }

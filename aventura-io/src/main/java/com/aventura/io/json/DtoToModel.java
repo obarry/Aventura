@@ -39,6 +39,7 @@ import com.aventura.io.json.dto.FogDto;
 import com.aventura.io.json.dto.HazeDto;
 import com.aventura.io.json.dto.ElementDto;
 import com.aventura.io.json.dto.MapDto;
+import com.aventura.io.json.dto.ModelFileDto;
 import com.aventura.io.json.dto.ReflectionDto;
 import com.aventura.io.json.dto.SpecularDto;
 import com.aventura.io.json.dto.TextureDto;
@@ -57,6 +58,7 @@ import com.aventura.model.texture.Texture;
 import com.aventura.model.texture.TextureLoadException;
 import com.aventura.model.world.Element;
 import com.aventura.model.world.Vertex;
+import com.aventura.model.light.Lighting;
 import com.aventura.model.world.World;
 import com.aventura.model.world.triangle.Triangle;
 
@@ -109,12 +111,32 @@ final class DtoToModel {
 	 * @throws ModelIOException if the World is not valid, or if an image cannot be read
 	 */
 	World toModel(WorldDto world) throws ModelIOException {
-		check(world);
-		loadMaps(world.maps());
-		return build(world);
+		return toScene(new ModelFileDto(null, null, null, world, null)).world();
 	}
 
-	private ModelIOException error(String where, String what) {
+	/**
+	 * A World and the scene around it, as read.
+	 * @param world    the World
+	 * @param lighting its lighting, null if the file has none
+	 */
+	record Scene(World world, Lighting lighting) {
+	}
+
+	/**
+	 * @param file the whole file, checked by none of the passes yet
+	 * @return the World and its scene, built
+	 * @throws ModelIOException if the file is not valid, or if an image cannot be read
+	 */
+	Scene toScene(ModelFileDto file) throws ModelIOException {
+		DtoToLighting lighting = new DtoToLighting(this);
+		check(file.world());
+		lighting.check(file.lighting(), file.world());
+		loadMaps(file.world().maps());
+		World world = build(file.world());
+		return new Scene(world, lighting.build(world));
+	}
+
+	ModelIOException error(String where, String what) {
 		return new ModelIOException(source + ": " + where + ": " + what);
 	}
 
@@ -324,7 +346,7 @@ final class DtoToModel {
 		}
 	}
 
-	private void checkColor(String color, String where, String name) throws ModelIOException {
+	void checkColor(String color, String where, String name) throws ModelIOException {
 		try {
 			JsonColors.parse(color);
 		} catch (IllegalArgumentException e) {
@@ -338,11 +360,11 @@ final class DtoToModel {
 		}
 	}
 
-	private void checkFinite(float value, String where, String name) throws ModelIOException {
+	void checkFinite(float value, String where, String name) throws ModelIOException {
 		if (!Float.isFinite(value)) throw error(where, name + " is not a finite number: " + value);
 	}
 
-	private void checkNumbers(float[] numbers, int size, String where, String name) throws ModelIOException {
+	void checkNumbers(float[] numbers, int size, String where, String name) throws ModelIOException {
 		if (numbers == null || numbers.length != size) {
 			throw error(where, "\"" + name + "\" must have " + size + " numbers, not "
 					+ (numbers == null ? "none" : numbers.length));

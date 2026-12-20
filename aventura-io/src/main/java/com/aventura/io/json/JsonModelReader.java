@@ -40,7 +40,6 @@ import com.aventura.io.ModelDocument;
 import com.aventura.io.ModelIOException;
 import com.aventura.io.ModelReader;
 import com.aventura.io.json.dto.ModelFileDto;
-import com.aventura.model.world.World;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
@@ -122,8 +121,8 @@ public class JsonModelReader implements ModelReader {
 			throw new ModelIOException(source + ": " + e.getMessage(), e);
 		}
 
-		World world = new DtoToModel(folder, source, warnings).toModel(dto.world());
-		return new ModelDocument(world, file, version, dto.generator(), warnings);
+		DtoToModel.Scene scene = new DtoToModel(folder, source, warnings).toScene(dto);
+		return new ModelDocument(scene.world(), scene.lighting(), file, version, dto.generator(), warnings);
 	}
 
 	/**

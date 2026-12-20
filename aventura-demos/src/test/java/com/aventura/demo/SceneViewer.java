@@ -111,11 +111,12 @@ import com.aventura.view.SwingView;
  *   the light shafts of the sun (checked at the start if the scene's sun has some; it only shows when Light glow is on and the sun is in the field of view).
  *   Atmosphere fades the colors with the distance to the camera, towards the color of the air (haze) and in the fogs of the World (the volumes where the air is thick), for the scenes whose World has an Atmosphere; Haze and Fog switch each of these
  *   two branches (Atmosphere.setHaze(), setFog()) when the scene has one. View menu: back to the scene's camera (Ctrl+R), save the image shown (Ctrl+S).
- * - File menu: open a model file (Ctrl+O), save the World of the scene shown as a model file (Ctrl+Shift+S), in the
- *   Aventura format (.av3d, or .av3d.gz compressed), through the aventura-io module (ModelFiles). A model opened is added
- *   to the Scene menu, under the name of its file. The file holds the World (its geometry, colors and maps, and since
- *   format 1.1 its atmosphere), not yet the camera and the lights (phase 3 of docs/MODEL_FILE_IO.md): a model opened
- *   gets a default lighting, and a camera that sees it whole (fileScene()). The textures computed by the program (the foliage of TempleRuins) are
+ * - File menu: open a model file (Ctrl+O), save the World and the lighting of the scene shown as a model file
+ *   (Ctrl+Shift+S), in the Aventura format (.av3d, or .av3d.gz compressed), through the aventura-io module (ModelFiles).
+ *   A model opened is added to the Scene menu, under the name of its file. The file holds the World (its geometry,
+ *   colors and maps, and since format 1.1 its atmosphere) and, since format 1.1, the lighting of the scene (with the
+ *   soft shadows as the Rendering menu had them), not yet the camera (phase 3 of docs/MODEL_FILE_IO.md): a model opened
+ *   gets its own lighting, or a default one if the file has none, and a camera that sees it whole (fileScene()). The textures computed by the program (the foliage of TempleRuins) are
  *   written as PNG images in a folder next to the model (temple.av3d: temple.maps/). Saving a model over its own file in
  *   another version of the format asks first (the UpgradeConfirmation of the I/O module, as a dialog), and keeps a copy
  *   of the old file (.bak).
@@ -719,7 +720,7 @@ public class SceneViewer {
 		}
 		String sceneName = name;
 		documents.put(sceneName, document);
-		scenes.put(sceneName, () -> fileScene(document.getWorld()));
+		scenes.put(sceneName, () -> fileScene(document.getWorld(), document.getLighting()));
 		addSceneItem(sceneName);
 		update(s -> ViewState.of(sceneName));
 		if (!document.getWarnings().isEmpty()) {
@@ -731,7 +732,7 @@ public class SceneViewer {
 		}
 	}
 
-	/** Saves the World of the scene shown as a model file (EDT): chosen here, written by the rendering thread */
+	/** Saves the World and the lighting of the scene shown as a model file (EDT): chosen here, written by the rendering thread */
 	private void saveModel() {
 		JFileChooser chooser = modelChooser();
 		String shown = state.get().scene;
@@ -746,23 +747,24 @@ public class SceneViewer {
 		renderThread.execute(() -> saveModel(file));
 	}
 
-	/** Rendering thread: writes the World of the scene loaded */
+	/** Rendering thread: writes the World of the scene loaded, and its lighting as it is lit now */
 	private void saveModel(Path file) {
 		String name = loadedScene;
 		World world = scene.getWorld();
-		ModelDocument document = documents.get(name);
+		Lighting lighting = scene.getLighting();
+		ModelDocument read = documents.get(name);
+		// A scene opened from a file keeps what is known of its file (an upgrade asks first), with the lighting shown
+		ModelDocument document = read == null ? ModelDocument.newDocument(world, lighting)
+				: new ModelDocument(world, lighting, read.getSourceFile(), read.getSourceVersion(), read.getGenerator(),
+						read.getWarnings());
 		// The textures computed by the demos (the foliage of TempleRuins...) are written as PNG images next to the model
 		SaveOptions options = new SaveOptions().upgradeConfirmation(this::confirmUpgrade).keepBackup(true)
 				.writeComputedMaps(true);
 		try {
-			if (document != null) {
-				ModelFiles.save(document, file, options); // over its own file in another version: asks first
-			} else {
-				ModelFiles.save(world, file, options);
-			}
+			ModelFiles.save(document, file, options); // over its own file in another version: asks first
 			// From now on the scene comes from this file, in the current version of the format
-			documents.put(name, new ModelDocument(world, file.toAbsolutePath().normalize(), Av3dFormat.VERSION, null,
-					List.of()));
+			documents.put(name, new ModelDocument(world, lighting, file.toAbsolutePath().normalize(), Av3dFormat.VERSION,
+					null, List.of()));
 			SwingUtilities.invokeLater(() -> frame.setTitle(TITLE + " - " + name + " - saved to " + file.getFileName()));
 		} catch (ModelUpgradeRefusedException e) {
 			SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(frame,
@@ -798,14 +800,25 @@ public class SceneViewer {
 	}
 
 	/**
-	 * A scene for a World read from a model file. The format 1.0 holds the World only: the scene gets a default
-	 * lighting (fileLighting()), the shading rendering with shadows, and a camera that sees the whole World, at a
-	 * distance in proportion to its size, looking at its center from the front left, above.
+	 * A scene for a World read from a model file, with a default lighting: see fileScene(World, Lighting).
 	 *
 	 * @param world a World, not built (the geometry of a World read from a file is ready as it is)
 	 * @return the scene, 800 x 450 pixels
 	 */
 	static DemoScene fileScene(World world) {
+		return fileScene(world, null);
+	}
+
+	/**
+	 * A scene for a World read from a model file: the lighting of the file, or a default lighting (fileLighting()) if
+	 * it has none (format 1.0), the shading rendering with shadows, and a camera that sees the whole World, at a distance
+	 * in proportion to its size, looking at its center from the front left, above (the file holds no camera yet).
+	 *
+	 * @param world    a World, not built (the geometry of a World read from a file is ready as it is)
+	 * @param lighting the lighting read from the file, or null
+	 * @return the scene, 800 x 450 pixels
+	 */
+	static DemoScene fileScene(World world, Lighting lighting) {
 		float[] box = boundingBox(world);
 		float cx = (box[0] + box[3]) / 2, cy = (box[1] + box[4]) / 2, cz = (box[2] + box[5]) / 2;
 		float dx = box[3] - box[0], dy = box[4] - box[1], dz = box[5] - box[2];
@@ -829,11 +842,11 @@ public class SceneViewer {
 		// The atmosphere of the World is drawn only when the rendering allows it: on when the model has one
 		RenderContext rendering = new RenderContext(RenderContext.RENDER_STANDARD_INTERPOLATE_SHADOWS)
 				.setAtmosphere(world.getAtmosphere() != null);
-		return new DemoScene(world, fileLighting(), eye, poi, rendering, perspective);
+		return new DemoScene(world, lighting != null ? lighting : fileLighting(), eye, poi, rendering, perspective);
 	}
 
 	/**
-	 * The lighting of a model opened from a file, which holds no light in the format 1.0: the sun of UrbanScape, at
+	 * The lighting of a model opened from a file that holds no light (format 1.0, or saved without lighting): the sun of UrbanScape, at
 	 * mid-height (45 degrees) from the front left, with an ambient light. Its shadow map is 2000 pixels wide and filtered
 	 * (PCF 3 x 3), as in UrbanScape: with the default map of the engine (1000 pixels, hard), the map covers the whole
 	 * World with texels twice as large, and the edges of the shadows show steps (the cornices of the buildings).

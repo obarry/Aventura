@@ -79,6 +79,7 @@ public class SpotLight extends PointLight {
 	private static final float MIN_DIRECTION_LENGTH_SQUARED = 1e-12f;
 
 	private Vector3 direction; // Unit vector: direction of propagation of the light (the axis of the cone)
+	private Vector3 givenDirection; // The direction as it was given, not normalized (see getGivenDirection())
 	private float outerAngle; // Half-angle of the cone (radians), in ]0, PI/2[
 	private float innerAngle; // Half-angle of the fully lit core (radians), in [0, outerAngle]
 	private float cosOuter; // Cosines of the two angles, kept to avoid recomputing them for each lit point
@@ -92,7 +93,7 @@ public class SpotLight extends PointLight {
 	 */
 	public SpotLight(Vector4 point, float max) {
 		super(point, max);
-		this.direction = new Vector3(0, 0, -1);
+		setDirection(new Vector3(0, 0, -1));
 		setAngles(DEFAULT_OUTER_ANGLE, DEFAULT_OUTER_ANGLE * DEFAULT_INNER_RATIO);
 	}
 
@@ -138,7 +139,7 @@ public class SpotLight extends PointLight {
 
 	public SpotLight(int shadowingBox_type, World world, Vector4 point, float max) {
 		super(shadowingBox_type, world, point, max);
-		this.direction = new Vector3(0, 0, -1);
+		setDirection(new Vector3(0, 0, -1));
 		setAngles(DEFAULT_OUTER_ANGLE, DEFAULT_OUTER_ANGLE * DEFAULT_INNER_RATIO);
 	}
 
@@ -151,6 +152,17 @@ public class SpotLight extends PointLight {
 	}
 
 	/**
+	 * The direction of propagation of the light as it was given (setDirection(), setLightVector() or a constructor),
+	 * not normalized. Giving it back to setDirection() gives the same unit direction, to the bit: a unit vector
+	 * normalized again in float arithmetic may change in its last bit (a model file writes this direction).
+	 * @return a copy of the direction given
+	 * @since 3.6
+	 */
+	public Vector3 getGivenDirection() {
+		return new Vector3(givenDirection);
+	}
+
+	/**
 	 * Aim the Spot Light. Same as setLightVector().
 	 * @param direction direction of propagation of the light (from the light towards the scene), any non null length: it is normalized
 	 * @throws IllegalArgumentException if the vector is null or has a null length
@@ -159,6 +171,7 @@ public class SpotLight extends PointLight {
 		if (direction == null || direction.lengthSquared() < MIN_DIRECTION_LENGTH_SQUARED) {
 			throw new IllegalArgumentException("A SpotLight direction cannot be null or a zero vector: " + direction);
 		}
+		this.givenDirection = new Vector3(direction);
 		this.direction = new Vector3(direction).normalize();
 	}
 

@@ -48,7 +48,8 @@ import com.aventura.model.world.shape.Box;
 /**
  * Model files with the scenes of the demos (the aventura-io module, as the SceneViewer uses it): a scene of the
  * documentation saved and opened again renders the same image, pixel for pixel; a scene with a computed texture is
- * refused; a model opened is seen whole by the camera of SceneViewer.fileScene().
+ * refused; a scene saved with its lighting renders the same image under the lighting read back; a model opened is seen
+ * whole by the camera of SceneViewer.fileScene().
  */
 public class TestSceneFiles {
 
@@ -82,6 +83,39 @@ public class TestSceneFiles {
 			assertTrue(name + " " + read.getWarnings(), read.getWarnings().isEmpty());
 			assertEquals(name, 0, differentPixels(render(scene, scene.getWorld()), render(scene, read.getWorld())));
 		}
+	}
+
+	@Test
+	public void testLighting() throws IOException {
+		// The lighting is saved next to the World (format 1.1): directional, point and spot lights, their shadow maps.
+		// Read back, the scene under its own lighting read back is the original image.
+		for (String name : new String[] { "spotlights.jpg", "spot_shadows.jpg", "point_shadows.jpg", "urbanscape_street.jpg" }) {
+			DemoScene scene = DocumentationImages.scenes().get(name).get();
+			Path file = temp.getRoot().toPath().resolve(SceneViewer.sceneName(name) + ".av3d");
+			ModelFiles.save(ModelDocument.newDocument(scene.getWorld(), scene.getLighting()), file);
+			ModelDocument read = ModelFiles.load(file);
+			assertEquals(name, scene.getLighting().getShadowingLights().size(),
+					read.getLighting().getShadowingLights().size());
+			BufferedImage opened = new DemoScene(read.getWorld(), read.getLighting(), scene.getEye(), scene.getPoi(),
+					scene.getRenderContext(), scene.getPerspective()).render();
+			assertEquals(name, 0, differentPixels(scene.render(), opened));
+		}
+	}
+
+	@Test
+	public void testFileSceneUsesTheLightingOfTheFile() throws IOException {
+		// The SceneViewer saves the scene shown with its lighting; opened again, the scene is lit by it
+		DemoScene scene = DocumentationImages.scenes().get("spot_shadows.jpg").get();
+		Path file = temp.getRoot().toPath().resolve("spots.av3d");
+		ModelFiles.save(ModelDocument.newDocument(scene.getWorld(), scene.getLighting()), file);
+		ModelDocument read = ModelFiles.load(file);
+		assertSame(read.getLighting(), SceneViewer.fileScene(read.getWorld(), read.getLighting()).getLighting());
+		// Without lighting in the file, the default lighting
+		ModelFiles.save(scene.getWorld(), file);
+		read = ModelFiles.load(file);
+		assertNull(read.getLighting());
+		assertEquals(1, SceneViewer.fileScene(read.getWorld(), read.getLighting()).getLighting().getDirectionalLights()
+				.size());
 	}
 
 	@Test

@@ -35,7 +35,7 @@ import com.aventura.model.world.Element;
 
 /**
  * Tests of the getters that give back how a light was set, as a model file needs them: its intensity before any
- * attenuation, and the box its shadow map covers.
+ * attenuation, the box its shadow map covers, and its direction as it was given.
  */
 public class TestLightGetters {
 
@@ -61,6 +61,45 @@ public class TestLightGetters {
 		PointLight lamp = new PointLight(new Vector4(0, 0, 0, 1), 10, 0.8f);
 		assertEquals(0.4f, lamp.getIntensity(new Vector4(5, 0, 0, 1)), 1e-6f);
 		assertEquals(0.8f, lamp.getIntensity(), 0f);
+	}
+
+	@Test
+	public void testGivenDirection() {
+		// The direction is kept as given, the light vector is its opposite, normalized
+		DirectionalLight sun = new DirectionalLight(new Vector3(0.4f, 0.8f, -0.7f), 0.75f);
+		assertEquals(new Vector3(0.4f, 0.8f, -0.7f), sun.getGivenDirection());
+		assertEquals(1, sun.getLightVectorAtPoint(null).length(), 1e-6f);
+		sun.setLightVector(new Vector3(1, 2, 3)); // the vector towards the light
+		assertEquals(new Vector3(-1, -2, -3), sun.getGivenDirection());
+
+		SpotLight spot = new SpotLight(new Vector4(0, 0, 5, 1), new Vector3(1, -1, -2), 20, 0.5f);
+		assertEquals(new Vector3(1, -1, -2), spot.getGivenDirection());
+		assertEquals(1, spot.getDirection().length(), 1e-6f);
+		assertEquals(new Vector3(0, 0, -1), new SpotLight(new Vector4(0, 0, 5, 1), 20).getGivenDirection());
+		spot.getGivenDirection().setX(9); // a copy
+		assertEquals(new Vector3(1, -1, -2), spot.getGivenDirection());
+	}
+
+	@Test
+	public void testGivenDirectionGivesTheSameLightToTheBit() {
+		// A unit vector normalized again may change in its last bit: the direction given does not. This light vector of
+		// the documentation (aventura_demo) changes when normalized again; built again from the given direction, it does not.
+		Vector3 given = new Vector3(-2, 1, -1);
+		DirectionalLight original = new DirectionalLight(given);
+		Vector3 unit = original.getLightVectorAtPoint(null);
+		assertFalse("normalized again", sameBits(unit, new DirectionalLight(unit.times(-1)).getLightVectorAtPoint(null)));
+		assertTrue(sameBits(unit, new DirectionalLight(original.getGivenDirection()).getLightVectorAtPoint(null)));
+
+		SpotLight spot = new SpotLight(new Vector4(0, 0, 5, 1), given, 20, 0.5f);
+		SpotLight again = new SpotLight(new Vector4(0, 0, 5, 1), spot.getGivenDirection(), 20, 0.5f);
+		assertTrue(sameBits(spot.getDirection(), again.getDirection()));
+	}
+
+	/** @return true if the two vectors are the same to the bit (equals() of Vector3 has a tolerance) */
+	private static boolean sameBits(Vector3 a, Vector3 b) {
+		return Float.floatToIntBits(a.getX()) == Float.floatToIntBits(b.getX())
+				&& Float.floatToIntBits(a.getY()) == Float.floatToIntBits(b.getY())
+				&& Float.floatToIntBits(a.getZ()) == Float.floatToIntBits(b.getZ());
 	}
 
 	@Test
