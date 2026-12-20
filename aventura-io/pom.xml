@@ -5,7 +5,7 @@
   <parent>
     <groupId>com.aventura</groupId>
     <artifactId>aventura-parent</artifactId>
-    <version>3.6.0-SNAPSHOT</version>
+    <version>3.6.0</version>
   </parent>
 
   <!-- Reading and writing 3D model files: the Aventura format (.av3d, JSON text) first, other formats later (see

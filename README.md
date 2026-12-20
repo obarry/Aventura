@@ -87,9 +87,9 @@ This builds the three modules of the project, runs their unit tests and produces
 
 | Module | Jar | Content |
 |---|---|---|
-| `aventura-engine` | `aventura-engine/target/aventura-engine-3.6.0-SNAPSHOT.jar` | The rendering engine alone, without any dependency: what an application depends on |
-| `aventura-demos` | `aventura-demos/target/aventura-demos-3.6.0-SNAPSHOT.jar` | The demo applications and their textures (in its test sources: the visual test programs, the examples of the cookbooks, the scene viewer and the generator of the documentation images) |
-| `aventura-io` | `aventura-io/target/aventura-io-3.6.0-SNAPSHOT.jar` | Reading and writing 3D model files, the `.av3d` format (see [Model files](#model-files)); depends on the engine and on the Gson JSON library, which the engine does not need |
+| `aventura-engine` | `aventura-engine/target/aventura-engine-3.6.0.jar` | The rendering engine alone, without any dependency: what an application depends on |
+| `aventura-demos` | `aventura-demos/target/aventura-demos-3.6.0.jar` | The demo applications and their textures (in its test sources: the visual test programs, the examples of the cookbooks, the scene viewer and the generator of the documentation images) |
+| `aventura-io` | `aventura-io/target/aventura-io-3.6.0.jar` | Reading and writing 3D model files, the `.av3d` format (see [Model files](#model-files)); depends on the engine and on the Gson JSON library, which the engine does not need |
 
 ### Run a demo
 
@@ -109,7 +109,7 @@ mvn test-compile exec:java -Dexec.mainClass=com.aventura.demo.temple.TempleRuins
 mvn test-compile exec:java -Dexec.mainClass=com.aventura.test.TestSphereTexture
 
 # Or straight from the jars built above (use ';' instead of ':' on Windows)
-java -cp aventura-engine/target/aventura-engine-3.6.0-SNAPSHOT.jar:aventura-demos/target/aventura-demos-3.6.0-SNAPSHOT.jar com.aventura.demo.temple.TempleRuins
+java -cp aventura-engine/target/aventura-engine-3.6.0.jar:aventura-demos/target/aventura-demos-3.6.0.jar com.aventura.demo.temple.TempleRuins
 ```
 
 The textures of the demos are resources of `aventura-demos` (`src/main/resources/texture`), read from the classpath: the demos run from any directory, and from the jar as well.
@@ -669,11 +669,11 @@ then declare the engine as a dependency (the demos are not needed):
 <dependency>
   <groupId>com.aventura</groupId>
   <artifactId>aventura-engine</artifactId>
-  <version>3.6.0-SNAPSHOT</version>
+  <version>3.6.0</version>
 </dependency>
 ```
 
-Or simply put `aventura-engine-3.6.0-SNAPSHOT.jar` on the classpath of your application: it has no dependency of its own.
+Or simply put `aventura-engine-3.6.0.jar` on the classpath of your application: it has no dependency of its own.
 
 To save and load model files too, add the I/O module (it brings Gson with it):
 
@@ -681,7 +681,7 @@ To save and load model files too, add the I/O module (it brings Gson with it):
 <dependency>
   <groupId>com.aventura</groupId>
   <artifactId>aventura-io</artifactId>
-  <version>3.6.0-SNAPSHOT</version>
+  <version>3.6.0</version>
 </dependency>
 ```
 

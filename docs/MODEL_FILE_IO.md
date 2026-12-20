@@ -224,7 +224,7 @@ at **1.0**:
   | Version | Changes | Since |
   |---|---|---|
   | **1.0** | The World: its tree of Elements, their local matrices, vertices, normals, triangles, colors, specular settings and maps; the table of the maps; the background of the World | Aventura 3.5.0 |
-  | **1.1** | The atmosphere of the World (`world.atmosphere`: the haze, the spherical fogs, the switches of the two branches); the lighting (`lighting`: the ambient light, the directional, point and spot lights, their shadow settings and their appearance); the cameras with their lens (`cameras`), the renderings (`renderings`), the shots and the default one (`shots`, `defaultShot`) | Aventura 3.6.0 (in progress) |
+  | **1.1** | The atmosphere of the World (`world.atmosphere`: the haze, the spherical fogs, the switches of the two branches); the lighting (`lighting`: the ambient light, the directional, point and spot lights, their shadow settings and their appearance); the cameras with their lens (`cameras`), the renderings (`renderings`), the shots and the default one (`shots`, `defaultShot`) | Aventura 3.6.0 |
 
 ### Reading and rewriting older files
 
