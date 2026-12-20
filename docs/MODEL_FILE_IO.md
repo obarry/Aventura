@@ -102,7 +102,7 @@ What phase 1 does not keep:
 |---|---|---|
 | The **atmosphere** of the `World` (haze, fogs) | Written without it in format 1.0. **Kept since format 1.1** (phase 3), but for a kind of fog of the application, other than `SphericalFog`, which is refused | Phase 3: done |
 | The **lights** | Not part of the `World`, written without them in format 1.0: a model opened in the `SceneViewer` gets a default lighting (`fileLighting()`: the sun of `UrbanScape`, with its 2000 pixel, filtered shadow map). The settings of the lights matter as much as their direction: with the default map of the engine (1000 pixels, hard), the shadows of a model opened showed steps that the original did not have. **Kept since format 1.1** (the `lighting` entry, with the shadow settings and the appearance of each light): the `SceneViewer` saves the lighting of the scene shown, and lights a model opened with its own lighting | Phase 3: done |
-| The **camera** | Not part of the `World`: a model opened in the `SceneViewer` gets a camera that sees it whole. **Kept since format 1.1**, with its lens, the rendering and the shots (`cameras`, `renderings`, `shots`, `defaultShot`); the `SceneViewer` uses them in step 5 | Phase 3: done in the files |
+| The **camera** | Not part of the `World`: a model opened in the `SceneViewer` gets a camera that sees it whole. **Kept since format 1.1**, with its lens, the rendering and the shots (`cameras`, `renderings`, `shots`, `defaultShot`): the `SceneViewer` saves the scene shown as the default shot, and opens a model from it (`TempleRuins` with its own camera and its near plane at 0.10) | Phase 3: done |
 | The **class** of the shapes | A `Sphere` is read back as a plain `Element` with the same geometry: same image, but it cannot be rebuilt (`rebuild()` would empty it) | Phase 2 |
 
 ---
@@ -611,8 +611,8 @@ Each step ends with `mvn test` green (engine, and I/O module once it exists).
     "Assets" line of the limitations, the roadmap item "Model import OBJ"), and mark the BACKLOG item.
 11. **Phase 2**: shape getters, the `shape` entry, a type registry, tests that a shape written as parameters
     gives the same geometry as the raw round trip.
-12. **Phase 3**: the scene (format 1.1, section 4), in five steps, each with `mvn test` green:
-    1. **Engine getters**: `Light.getIntensity()` and `ShadowingLight.getShadowingBoxType()`, with unit tests
+12. **Done (December 2026).** **Phase 3**: the scene (format 1.1, section 4), in five steps, each with `mvn test` green:
+    1. **Done (December 2026).** **Engine getters**: `Light.getIntensity()` and `ShadowingLight.getShadowingBoxType()`, with unit tests
        (section 7).
     2. **Done (December 2026).** **Atmosphere**: the `atmosphere` entry of `world` (haze, spherical fogs, their switches). Round trip: the 10
        scenes of the documentation with an atmosphere render the same image, pixel for pixel, with it.
@@ -626,11 +626,16 @@ Each step ends with `mvn test` green (engine, and I/O module once it exists).
        writes format 1.1, and a file of format 1.0 saved over itself is an upgrade (asked, as section 4 says).
        Round trip: every shot read back renders the image of the shot written (18 of the 19 scenes of the
        documentation saved whole, section 3).
-    5. **The `SceneViewer`**: *Save model* writes the camera and the rendering of the scene shown (the lighting since
-       step 3);
-       *Open model* shows the default shot of the file, its lighting and its atmosphere, so that a scene opened again
-       is the scene saved (`TempleRuins` with its camera and its near plane at 0.10). The documentation (README,
-       DESIGN, this document, the BACKLOG).
+    5. **Done (December 2026).** **The `SceneViewer`**: *Save model* writes the scene shown
+       (`SceneViewer.sceneDocument()`): the World, its lighting (since step 3), and the default shot, the camera
+       where the mouse left it with its lens, and the rendering options of the menus. Saved again, a file keeps its
+       other shots, cameras and renderings: the shot shown takes the names of the default shot of the file and
+       replaces it, and a shot that named its camera or its rendering now names the new ones. *Open model* shows the
+       default shot of the file (or its first one), 800 pixels wide, with its lighting and its atmosphere
+       (`SceneViewer.fileScene(ModelDocument)`), so that a scene opened again is the scene saved, pixel for pixel
+       (`TempleRuins` with its camera and its near plane at 0.10); a file without shot is still seen from a camera
+       computed from its bounding box. The viewer turns its camera with Z up: the up vector of a camera of the file
+       is not used. The documentation (README, DESIGN, this document, the BACKLOG).
 13. **Phase 4** (optional): OBJ reader and writer, then glTF 2.0 (`.gltf` / `.glb`), in the same registry (see [section 11](#11-open-questions-and-decisions) for the order).
 
 **Order decided (December 2026):** phase 3 (the camera, its perspective to be discussed first, the lights, the
@@ -785,8 +790,8 @@ older reader. A cycle cannot occur since the tree is written as nested objects.
   9,000 × 9,000 m (the sea goes to the horizon) around an island of some fifty meters, so the camera framed on the
   box starts 32 km away with a near plane at 318 m, against 0.10 m in the original scene, and the island goes behind
   the near plane as soon as the camera comes close to it. No rule drawn from the geometry alone can tell that the
-  subject is the island and not the sea: only the camera of the scene knows it. Left as it is until phase 3 (a near
-  plane that follows the zoom in the `SceneViewer` would be code thrown away by phase 3).
+  subject is the island and not the sea: only the camera of the scene knows it. Solved by phase 3: a scene saved
+  from the `SceneViewer` holds its camera and its lens, and opens again with its near plane at 0.10 (step 5).
 - **The rendering settings in the file (decided December 2026).** Section 1 first left the `RenderContext` out, as
   "how to draw". But a named rendering setting tells how the author wants the scene to be seen, which is part of
   the content: it is saved, without what depends on the machine (the number of rendering threads, the optimizations

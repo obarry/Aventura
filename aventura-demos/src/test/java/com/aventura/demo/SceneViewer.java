@@ -46,10 +46,14 @@ import com.aventura.context.RenderContext;
 import com.aventura.context.PerspectiveContext;
 import com.aventura.engine.RenderEngine;
 import com.aventura.io.FormatVersion;
+import com.aventura.io.Lens;
 import com.aventura.io.ModelDocument;
 import com.aventura.io.ModelFiles;
 import com.aventura.io.ModelUpgradeRefusedException;
+import com.aventura.io.Rendering;
 import com.aventura.io.SaveOptions;
+import com.aventura.io.SceneCamera;
+import com.aventura.io.Shot;
 import com.aventura.io.json.Av3dFormat;
 import com.aventura.math.vector.Matrix4;
 import com.aventura.math.vector.Vector3;
@@ -111,12 +115,15 @@ import com.aventura.view.SwingView;
  *   the light shafts of the sun (checked at the start if the scene's sun has some; it only shows when Light glow is on and the sun is in the field of view).
  *   Atmosphere fades the colors with the distance to the camera, towards the color of the air (haze) and in the fogs of the World (the volumes where the air is thick), for the scenes whose World has an Atmosphere; Haze and Fog switch each of these
  *   two branches (Atmosphere.setHaze(), setFog()) when the scene has one. View menu: back to the scene's camera (Ctrl+R), save the image shown (Ctrl+S).
- * - File menu: open a model file (Ctrl+O), save the World and the lighting of the scene shown as a model file
- *   (Ctrl+Shift+S), in the Aventura format (.av3d, or .av3d.gz compressed), through the aventura-io module (ModelFiles).
- *   A model opened is added to the Scene menu, under the name of its file. The file holds the World (its geometry,
- *   colors and maps, and since format 1.1 its atmosphere) and, since format 1.1, the lighting of the scene (with the
- *   soft shadows as the Rendering menu had them), not yet the camera (phase 3 of docs/MODEL_FILE_IO.md): a model opened
- *   gets its own lighting, or a default one if the file has none, and a camera that sees it whole (fileScene()). The textures computed by the program (the foliage of TempleRuins) are
+ * - File menu: open a model file (Ctrl+O), save the scene shown as a model file (Ctrl+Shift+S), in the Aventura format
+ *   (.av3d, or .av3d.gz compressed), through the aventura-io module (ModelFiles). A model opened is added to the Scene
+ *   menu, under the name of its file. The file holds the World (its geometry, colors and maps, and since format 1.1 its
+ *   atmosphere) and, since format 1.1, the scene as it is shown (docs/MODEL_FILE_IO.md): its lighting (with the soft
+ *   shadows as the Rendering menu had them), and its default shot, the camera where the mouse left it, with its lens
+ *   (the near plane of TempleRuins at 0.10), and the rendering options of the menus (sceneDocument()). A model opened
+ *   is shown from its default shot (or its first shot), with its lighting, or from a camera that sees it whole with a
+ *   default lighting for what the file does not have (fileScene()). The other shots of a file are kept when it is
+ *   saved again. The textures computed by the program (the foliage of TempleRuins) are
  *   written as PNG images in a folder next to the model (temple.av3d: temple.maps/). Saving a model over its own file in
  *   another version of the format asks first (the UpgradeConfirmation of the I/O module, as a dialog), and keeps a copy
  *   of the old file (.bak).
@@ -362,6 +369,7 @@ public class SceneViewer {
 	private volatile boolean sceneHasHaze, sceneHasFog; // whether it has one at all (the items are disabled if not)
 	private boolean sceneSoftShadows; // whether the scene's own lights filter their shadows (all of them, at least one)
 	private Camera camera;
+	private Vector4 shownEye; // where the camera of the image shown is: what a save writes
 	private RenderEngine engine;
 	// Written by the rendering thread, read by the EDT (paint, save, pitch limit)
 	private volatile SwingView view;
@@ -608,7 +616,12 @@ public class SceneViewer {
 			}
 			applySoftShadows(scene.getLighting(), s.softShadows);
 			Vector4 poi = scene.getPoi();
-			camera.updateCamera(orbitEye(scene.getEye(), poi, s.yaw, s.pitch, zoomFactor(s.zoomNotches)), poi, Vector4.zAxis());
+			// The camera of the scene itself until the mouse moves it: exactly its eye (orbitEye() computes it again
+			// through angles, which may change its last bits), so that a scene saved and opened again is the same
+			Vector4 eye = s.yaw == 0 && s.pitch == 0 && s.zoomNotches == 0 ? scene.getEye()
+					: orbitEye(scene.getEye(), poi, s.yaw, s.pitch, zoomFactor(s.zoomNotches));
+			camera.updateCamera(eye, poi, Vector4.zAxis());
+			shownEye = eye;
 
 			long start = System.currentTimeMillis();
 			engine.render(); // the SwingView repaints the panel
@@ -720,7 +733,7 @@ public class SceneViewer {
 		}
 		String sceneName = name;
 		documents.put(sceneName, document);
-		scenes.put(sceneName, () -> fileScene(document.getWorld(), document.getLighting()));
+		scenes.put(sceneName, () -> fileScene(document));
 		addSceneItem(sceneName);
 		update(s -> ViewState.of(sceneName));
 		if (!document.getWarnings().isEmpty()) {
@@ -732,7 +745,7 @@ public class SceneViewer {
 		}
 	}
 
-	/** Saves the World and the lighting of the scene shown as a model file (EDT): chosen here, written by the rendering thread */
+	/** Saves the scene shown as a model file (EDT): chosen here, written by the rendering thread */
 	private void saveModel() {
 		JFileChooser chooser = modelChooser();
 		String shown = state.get().scene;
@@ -747,22 +760,18 @@ public class SceneViewer {
 		renderThread.execute(() -> saveModel(file));
 	}
 
-	/** Rendering thread: writes the World of the scene loaded, and its lighting as it is lit now */
+	/** Rendering thread: writes the scene loaded as it is shown: its World, its lighting, its camera and rendering */
 	private void saveModel(Path file) {
 		String name = loadedScene;
-		World world = scene.getWorld();
-		Lighting lighting = scene.getLighting();
-		ModelDocument read = documents.get(name);
-		// A scene opened from a file keeps what is known of its file (an upgrade asks first), with the lighting shown
-		ModelDocument document = read == null ? ModelDocument.newDocument(world, lighting)
-				: read.toBuilder().lighting(lighting).build();
+		ModelDocument document = sceneDocument(documents.get(name), sceneName(name), scene.getWorld(), scene.getLighting(),
+				shownEye != null ? shownEye : scene.getEye(), scene.getPoi(), scene.getPerspective(), scene.getRenderContext());
 		// The textures computed by the demos (the foliage of TempleRuins...) are written as PNG images next to the model
 		SaveOptions options = new SaveOptions().upgradeConfirmation(this::confirmUpgrade).keepBackup(true)
 				.writeComputedMaps(true);
 		try {
 			ModelFiles.save(document, file, options); // over its own file in another version: asks first
 			// From now on the scene comes from this file, in the current version of the format
-			documents.put(name, ModelDocument.builder(world).lighting(lighting)
+			documents.put(name, document.toBuilder()
 					.source(file.toAbsolutePath().normalize(), Av3dFormat.VERSION, null, List.of()).build());
 			SwingUtilities.invokeLater(() -> frame.setTitle(TITLE + " - " + name + " - saved to " + file.getFileName()));
 		} catch (ModelUpgradeRefusedException e) {
@@ -772,6 +781,53 @@ public class SceneViewer {
 			SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(frame, e.getMessage(), "Save failed",
 					JOptionPane.ERROR_MESSAGE));
 		}
+	}
+
+	/**
+	 * The document a save writes: the World, its lighting, and the scene shown as the default shot (its camera, its lens,
+	 * its rendering options). A scene opened from a file keeps what is known of its file (an upgrade asks first) and the
+	 * rest of its scene: the shown shot takes the names of the default shot of the file (shot, camera, rendering), and
+	 * replaces it; the other shots are kept, the ones that named the camera or the rendering of the default shot now
+	 * name the new ones (a name designates a camera or a rendering of the file); the other cameras and renderings are
+	 * kept.
+	 *
+	 * @param read      the document the scene was opened from, or null (a scene of the demos)
+	 * @param name      the name of the scene, the name of its shot when it does not come from a file
+	 * @param world     the World
+	 * @param lighting  its lighting, as it is lit now
+	 * @param eye       where the camera is
+	 * @param poi       the point it looks at (Z is up)
+	 * @param perspective the perspective of the image shown: its lens is saved, not its pixels
+	 * @param rendering the rendering options shown
+	 * @return the document to save
+	 */
+	static ModelDocument sceneDocument(ModelDocument read, String name, World world, Lighting lighting, Vector4 eye,
+			Vector4 poi, PerspectiveContext perspective, RenderContext rendering) {
+		Shot old = read == null ? null : read.getDefaultShot();
+		String shotName = old != null ? old.name() : name;
+		String cameraName = old != null ? old.camera().getName() : "camera";
+		String renderingName = old != null ? old.rendering().getName() : "rendering";
+		SceneCamera shownCamera = SceneCamera.zUp(cameraName, eye, poi, Lens.of(perspective.getPerspective()));
+		Rendering shownRendering = new Rendering(renderingName, rendering);
+		ModelDocument.Builder document = ModelDocument.builder(world).lighting(lighting)
+				.defaultShot(new Shot(shotName, shownCamera, shownRendering));
+		if (read != null) {
+			for (SceneCamera c : read.getCameras()) {
+				if (!c.getName().equals(cameraName)) document.camera(c);
+			}
+			for (Rendering r : read.getRenderings()) {
+				if (!r.getName().equals(renderingName)) document.rendering(r);
+			}
+			for (Shot s : read.getShots()) {
+				if (s.name().equals(shotName)) continue;
+				document.shot(new Shot(s.name(), s.camera().getName().equals(cameraName) ? shownCamera : s.camera(),
+						s.rendering().getName().equals(renderingName) ? shownRendering : s.rendering()));
+			}
+			if (read.isRead()) {
+				document.source(read.getSourceFile(), read.getSourceVersion(), read.getGenerator(), read.getWarnings());
+			}
+		}
+		return document.build();
 	}
 
 	/**
@@ -798,6 +854,27 @@ public class SceneViewer {
 		return answer[0] == JOptionPane.YES_OPTION;
 	}
 
+	/** The width of the image of a scene opened from a model file, in pixels: the file has a lens, not pixels */
+	static final int FILE_IMAGE_WIDTH = 800;
+
+	/**
+	 * The scene of a model file: its World and its lighting, seen from its default shot (or its first shot, if none is
+	 * the default), FILE_IMAGE_WIDTH pixels wide; a file without shot is seen from a camera that sees it whole (see
+	 * fileScene(World, Lighting)), a file without lighting gets a default one. The viewer turns its camera around the
+	 * point it looks at with Z up: the up vector of the camera of the file is not used.
+	 *
+	 * @param document the document read
+	 * @return the scene
+	 */
+	static DemoScene fileScene(ModelDocument document) {
+		Shot shot = document.getDefaultShot();
+		if (shot == null && !document.getShots().isEmpty()) shot = document.getShots().get(0);
+		if (shot == null) return fileScene(document.getWorld(), document.getLighting());
+		Lighting lighting = document.getLighting() != null ? document.getLighting() : fileLighting();
+		return new DemoScene(document.getWorld(), lighting, shot.camera().getEye(), shot.camera().getPoi(),
+				shot.rendering().getContext(), shot.camera().getLens().toPerspectiveContext(FILE_IMAGE_WIDTH));
+	}
+
 	/**
 	 * A scene for a World read from a model file, with a default lighting: see fileScene(World, Lighting).
 	 *
@@ -809,9 +886,9 @@ public class SceneViewer {
 	}
 
 	/**
-	 * A scene for a World read from a model file: the lighting of the file, or a default lighting (fileLighting()) if
-	 * it has none (format 1.0), the shading rendering with shadows, and a camera that sees the whole World, at a distance
-	 * in proportion to its size, looking at its center from the front left, above (the file holds no camera yet).
+	 * A scene for a World read from a model file without shot: the lighting of the file, or a default lighting
+	 * (fileLighting()) if it has none (format 1.0), the shading rendering with shadows, and a camera that sees the whole
+	 * World, at a distance in proportion to its size, looking at its center from the front left, above.
 	 *
 	 * @param world    a World, not built (the geometry of a World read from a file is ready as it is)
 	 * @param lighting the lighting read from the file, or null

@@ -30,6 +30,7 @@ import static org.junit.Assert.*;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -37,6 +38,7 @@ import org.junit.rules.TemporaryFolder;
 
 import com.aventura.context.PerspectiveContext;
 import com.aventura.context.RenderContext;
+import com.aventura.io.FormatVersion;
 import com.aventura.io.Lens;
 import com.aventura.io.ModelDocument;
 import com.aventura.io.ModelFiles;
@@ -48,6 +50,8 @@ import com.aventura.io.Shot;
 import com.aventura.math.transform.Transformation;
 import com.aventura.math.transform.Translation;
 import com.aventura.math.vector.Vector3;
+import com.aventura.math.vector.Vector4;
+import com.aventura.model.perspective.PerspectiveType;
 import com.aventura.model.world.World;
 import com.aventura.model.world.shape.Box;
 
@@ -137,6 +141,65 @@ public class TestSceneFiles {
 					read.camera().getPoi(), read.rendering().getContext(), again).render();
 			assertEquals(name, 0, differentPixels(original, opened));
 		}
+	}
+
+	@Test
+	public void testSceneSavedOpensAsItWasShown() throws IOException {
+		// The SceneViewer saves the scene shown (sceneDocument()): opened again (fileScene()), it is the same image
+		DemoScene scene = DocumentationImages.scenes().get("haze_avenue.jpg").get();
+		Path file = temp.getRoot().toPath().resolve("haze_avenue.av3d");
+		ModelFiles.save(SceneViewer.sceneDocument(null, "haze_avenue", scene.getWorld(), scene.getLighting(),
+				scene.getEye(), scene.getPoi(), scene.getPerspective(), scene.getRenderContext()), file);
+		ModelDocument read = ModelFiles.load(file);
+		assertEquals("haze_avenue", read.getDefaultShot().name());
+		DemoScene opened = SceneViewer.fileScene(read);
+		BufferedImage original = new DemoScene(scene.getWorld(), scene.getLighting(), scene.getEye(), scene.getPoi(),
+				scene.getRenderContext(), scene.getPerspective()).render();
+		assertEquals(0, differentPixels(original, opened.render()));
+	}
+
+	@Test
+	public void testTempleRuinsKeepsItsNearPlane() {
+		// Opened from a file without camera, TempleRuins was seen from 32 km with a near plane at 318 m (the bounding
+		// box of its sea); with its shot, it keeps its own camera and its near plane at 0.10 m
+		DemoScene temple = DocumentationImages.scenes().get("temple_ruins.jpg").get();
+		ModelDocument document = SceneViewer.sceneDocument(null, "temple_ruins", temple.getWorld(), temple.getLighting(),
+				temple.getEye(), temple.getPoi(), temple.getPerspective(), temple.getRenderContext());
+		DemoScene opened = SceneViewer.fileScene(document);
+		assertEquals(temple.getPerspective().getPerspective().getNear(), opened.getPerspective().getPerspective().getNear(), 0);
+		assertEquals(0.1f, opened.getPerspective().getPerspective().getNear(), 1e-6f);
+		assertEquals(temple.getEye(), opened.getEye());
+		assertEquals(SceneViewer.FILE_IMAGE_WIDTH, opened.getPerspective().getPixelWidth());
+	}
+
+	@Test
+	public void testSavedAgainKeepsTheOtherShots() {
+		// A file with two shots on the same camera and a spare camera: saved again from the viewer, the default shot is
+		// the scene shown, the other shot now names the camera moved, the spare camera stays
+		World world = new World();
+		Lens lens = new Lens(PerspectiveType.FRUSTUM, -0.4f, 0.4f, -0.225f, 0.225f, 1, 100);
+		SceneCamera main = SceneCamera.zUp("main", new Vector4(10, 0, 5, 1), new Vector4(0, 0, 0, 1), lens);
+		SceneCamera spare = SceneCamera.zUp("spare", new Vector4(0, 10, 5, 1), new Vector4(0, 0, 0, 1), lens);
+		Rendering quality = new Rendering("quality", RenderContext.RENDER_STANDARD_INTERPOLATE_SHADOWS);
+		Rendering fast = new Rendering("fast", RenderContext.RENDER_STANDARD_FLAT);
+		ModelDocument read = ModelDocument.builder(world).defaultShot(new Shot("overview", main, quality))
+				.shot(new Shot("draft", main, fast)).camera(spare)
+				.source(Path.of("scene.av3d"), new FormatVersion(1, 1), null, List.of()).build();
+
+		Vector4 moved = new Vector4(7, 7, 5, 1);
+		ModelDocument saved = SceneViewer.sceneDocument(read, "scene", world, null, moved, new Vector4(0, 0, 0, 1),
+				lens.toPerspectiveContext(800), new RenderContext(RenderContext.RENDER_STANDARD_UNLIT));
+		Shot overview = saved.getDefaultShot();
+		assertEquals("overview", overview.name());
+		assertEquals("main", overview.camera().getName());
+		assertEquals(moved, overview.camera().getEye());
+		assertEquals("quality", overview.rendering().getName());
+		assertEquals(RenderContext.RenderingType.UNLIT, overview.rendering().getContext().getRenderingType());
+		assertSame(overview.camera(), saved.getShot("draft").camera());
+		assertEquals("fast", saved.getShot("draft").rendering().getName());
+		assertEquals(2, saved.getCameras().size());
+		assertEquals("spare", saved.getCameras().get(1).getName());
+		assertEquals(Path.of("scene.av3d"), saved.getSourceFile()); // saved over its own file: not an upgrade
 	}
 
 	@Test
