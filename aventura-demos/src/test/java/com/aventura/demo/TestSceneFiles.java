@@ -35,10 +35,16 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import com.aventura.context.PerspectiveContext;
+import com.aventura.context.RenderContext;
+import com.aventura.io.Lens;
 import com.aventura.io.ModelDocument;
 import com.aventura.io.ModelFiles;
 import com.aventura.io.ModelIOException;
+import com.aventura.io.Rendering;
 import com.aventura.io.SaveOptions;
+import com.aventura.io.SceneCamera;
+import com.aventura.io.Shot;
 import com.aventura.math.transform.Transformation;
 import com.aventura.math.transform.Translation;
 import com.aventura.math.vector.Vector3;
@@ -99,6 +105,37 @@ public class TestSceneFiles {
 			BufferedImage opened = new DemoScene(read.getWorld(), read.getLighting(), scene.getEye(), scene.getPoi(),
 					scene.getRenderContext(), scene.getPerspective()).render();
 			assertEquals(name, 0, differentPixels(scene.render(), opened));
+		}
+	}
+
+	@Test
+	public void testShot() throws IOException {
+		// The whole scene is saved: the World, its lighting, and a shot (the camera of the scene, its lens, its
+		// rendering). Read back, the shot renders the original image. The scenes made with a number of pixels per unit
+		// get their PerspectiveContext again from it (toPerspectiveContextWithPPU()), the one made with a width in
+		// pixels from that width (toPerspectiveContext(): aventura_demo, 800 x 480, whose landmarks are not saved).
+		for (String name : new String[] { "spot_shadows.jpg", "haze_avenue.jpg", "sun_street.jpg", "aventura_demo.jpg" }) {
+			DemoScene scene = DocumentationImages.scenes().get(name).get();
+			PerspectiveContext perspective = scene.getPerspective();
+			RenderContext look = new RenderContext(scene.getRenderContext()).setDisplayLandmark(false);
+			Shot shot = new Shot("shot", SceneCamera.zUp("camera", scene.getEye(), scene.getPoi(),
+					Lens.of(perspective.getPerspective())), new Rendering("rendering", look));
+			Path file = temp.getRoot().toPath().resolve(SceneViewer.sceneName(name) + ".av3d");
+			ModelFiles.save(ModelDocument.builder(scene.getWorld()).lighting(scene.getLighting()).defaultShot(shot)
+					.build(), file);
+
+			ModelDocument document = ModelFiles.load(file);
+			Shot read = document.getDefaultShot();
+			Lens lens = read.camera().getLens();
+			PerspectiveContext again = name.equals("aventura_demo.jpg") ? lens.toPerspectiveContext(perspective.getPixelWidth())
+					: lens.toPerspectiveContextWithPPU(perspective.getPPU());
+			assertEquals(name, perspective.getPixelWidth(), again.getPixelWidth());
+			assertEquals(name, perspective.getPixelHeight(), again.getPixelHeight());
+			BufferedImage original = new DemoScene(scene.getWorld(), scene.getLighting(), scene.getEye(), scene.getPoi(),
+					look, perspective).render();
+			BufferedImage opened = new DemoScene(document.getWorld(), document.getLighting(), read.camera().getEye(),
+					read.camera().getPoi(), read.rendering().getContext(), again).render();
+			assertEquals(name, 0, differentPixels(original, opened));
 		}
 	}
 

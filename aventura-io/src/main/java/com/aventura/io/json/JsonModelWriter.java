@@ -151,7 +151,7 @@ public class JsonModelWriter implements ModelWriter {
 	 * @throws ModelIOException if the document cannot be saved in this format
 	 */
 	private String text(ModelToDto mapper, ModelDocument document) throws ModelIOException {
-		ModelFileDto dto = mapper.toDto(document.getWorld(), document.getLighting(), generator());
+		ModelFileDto dto = mapper.toDto(document, generator());
 		JsonElement tree;
 		try {
 			tree = gson.toJsonTree(dto);

@@ -38,6 +38,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
+import com.aventura.io.ModelDocument;
 import com.aventura.io.ModelIOException;
 import com.aventura.io.json.dto.AtmosphereDto;
 import com.aventura.io.json.dto.BackgroundGradientDto;
@@ -59,7 +60,6 @@ import com.aventura.model.atmosphere.Atmosphere;
 import com.aventura.model.atmosphere.Fog;
 import com.aventura.model.atmosphere.Haze;
 import com.aventura.model.atmosphere.SphericalFog;
-import com.aventura.model.light.Lighting;
 import com.aventura.model.texture.SurfaceMap;
 import com.aventura.model.texture.Texture;
 import com.aventura.model.world.BackgroundGradient;
@@ -139,18 +139,19 @@ final class ModelToDto {
 	 * @throws ModelIOException if the World cannot be written in this format (a texture without an image file...)
 	 */
 	ModelFileDto toDto(World world, String generator) throws ModelIOException {
-		return toDto(world, null, generator);
+		return toDto(ModelDocument.newDocument(world), generator);
 	}
 
 	/**
-	 * @param world     the World to write
-	 * @param lighting  the lighting of the scene, or null (written by {@link LightingToDto})
+	 * @param document  the document to write: its World, and its scene (the lighting, written by {@link LightingToDto},
+	 *                  the cameras, renderings and shots, written by {@link SceneToDto})
 	 * @param generator the program that writes the file
 	 * @return the whole file
 	 * @throws ModelIOException if the World or the lighting cannot be written in this format (a texture without an image
 	 *                          file, a kind of light the format does not know...)
 	 */
-	ModelFileDto toDto(World world, Lighting lighting, String generator) throws ModelIOException {
+	ModelFileDto toDto(ModelDocument document, String generator) throws ModelIOException {
+		World world = document.getWorld();
 		List<ElementDto> elements = new ArrayList<>();
 		for (Element e : world.getElements()) {
 			elements.add(element(e, "'" + e.getName() + "'"));
@@ -161,7 +162,8 @@ final class ModelToDto {
 				gradient(world.getBackgroundGradient()), atmosphere(world.getAtmosphere()), maps.isEmpty() ? null : maps,
 				elements);
 		return new ModelFileDto(Av3dFormat.SIGNATURE, Av3dFormat.VERSION.toString(), generator, worldDto,
-				LightingToDto.toDto(lighting, world));
+				LightingToDto.toDto(document.getLighting(), world), SceneToDto.cameras(document),
+				SceneToDto.renderings(document), SceneToDto.shots(document), SceneToDto.defaultShot(document));
 	}
 
 	/**
