@@ -2,3 +2,8 @@ bin/
 target/
 /Claude outputs/
 /.claude/settings.local.json
+# Model files saved by the SceneViewer in its working folder (aventura-demos when run with Maven)
+/aventura-demos/*.av3d
+/aventura-demos/*.av3d.gz
+/aventura-demos/*.av3d.bak
+/aventura-demos/*.maps/
