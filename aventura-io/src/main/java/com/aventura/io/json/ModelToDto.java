@@ -59,6 +59,7 @@ import com.aventura.model.atmosphere.Atmosphere;
 import com.aventura.model.atmosphere.Fog;
 import com.aventura.model.atmosphere.Haze;
 import com.aventura.model.atmosphere.SphericalFog;
+import com.aventura.model.light.Lighting;
 import com.aventura.model.texture.SurfaceMap;
 import com.aventura.model.texture.Texture;
 import com.aventura.model.world.BackgroundGradient;
@@ -138,6 +139,18 @@ final class ModelToDto {
 	 * @throws ModelIOException if the World cannot be written in this format (a texture without an image file...)
 	 */
 	ModelFileDto toDto(World world, String generator) throws ModelIOException {
+		return toDto(world, null, generator);
+	}
+
+	/**
+	 * @param world     the World to write
+	 * @param lighting  the lighting of the scene, or null (written by {@link LightingToDto})
+	 * @param generator the program that writes the file
+	 * @return the whole file
+	 * @throws ModelIOException if the World or the lighting cannot be written in this format (a texture without an image
+	 *                          file, a kind of light the format does not know...)
+	 */
+	ModelFileDto toDto(World world, Lighting lighting, String generator) throws ModelIOException {
 		List<ElementDto> elements = new ArrayList<>();
 		for (Element e : world.getElements()) {
 			elements.add(element(e, "'" + e.getName() + "'"));
@@ -147,7 +160,8 @@ final class ModelToDto {
 				Color.BLACK.equals(world.getBackgroundColor()) ? null : JsonColors.toText(world.getBackgroundColor()),
 				gradient(world.getBackgroundGradient()), atmosphere(world.getAtmosphere()), maps.isEmpty() ? null : maps,
 				elements);
-		return new ModelFileDto(Av3dFormat.SIGNATURE, Av3dFormat.VERSION.toString(), generator, worldDto);
+		return new ModelFileDto(Av3dFormat.SIGNATURE, Av3dFormat.VERSION.toString(), generator, worldDto,
+				LightingToDto.toDto(lighting, world));
 	}
 
 	/**

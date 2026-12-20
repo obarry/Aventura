@@ -521,7 +521,8 @@ the file format, the architecture and the step-by-step plan are in [MODEL_FILE_I
   pixel for pixel; the facade `ModelFiles`, the registry `ModelFormats`, and a *File* menu in the `SceneViewer`
   (*Open model...*, *Save model...*). 14 of the 20 scenes of the documentation are saved and render the same image
   (MODEL_FILE_IO.md §3), and the documentation (README, DESIGN.md). Phase 1 is complete. Next: phase 3 (the
-  camera, with its perspective to be discussed, the lights and the atmosphere), then phase 2 (the shapes as their
+  camera, with its perspective to be discussed, the lights and the atmosphere; the atmosphere and the lighting are done,
+  format 1.1), then phase 2 (the shapes as their
   parameters), then phase 4 (OBJ, glTF); MODEL_FILE_IO.md §3 and §11.
 - **Textures computed texel by texel in a model file: done (December 2026).** A model file
   refers to its textures by the path of their image, so a texture computed by the program (the foliage of

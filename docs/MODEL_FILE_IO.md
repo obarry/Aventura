@@ -87,7 +87,11 @@ each scene saved, read back and rendered again from the same camera, with the sa
 saved and render the same image, pixel for pixel**, 10 of them once their atmosphere is taken away (the 5 views of
 `TempleRuins`, the haze and fog scenes). Since format 1.1, which saves the atmosphere, **19 of the 20 render the same
 image with it**; the last one, `ground_mist`, has a kind of fog of its own (`GroundMist`, the example of the
-Atmosphere Cookbook), which the writer refuses (see section 4). The 6 scenes with textures computed by the program (`TempleRuins`, the
+Atmosphere Cookbook), which the writer refuses (see section 4). Saved with their **lighting** too (format 1.1),
+**16 of these 19 render the same image under the lighting read back**; the 3 others differ by a few pixels (2, 7 and
+17 pixels for `aventura_demo`, `metals` and `spotlights`): the direction of a directional or spot light is
+normalized again when it is read back, which may change the last bit of a component (see section 11, still open).
+The 6 scenes with textures computed by the program (`TempleRuins`, the
 metals) need the option `SaveOptions.writeComputedMaps()`, which writes these textures as PNG images next to the
 model (below). From a few KB to 16.6 MB per file (`TempleRuins`, 57,000 triangles, uncompressed; 1.1 MB with gzip).
 What phase 1 does not keep:
@@ -95,7 +99,8 @@ What phase 1 does not keep:
 | Not kept | Effect | When |
 |---|---|---|
 | The **atmosphere** of the `World` (haze, fogs) | Written without it in format 1.0. **Kept since format 1.1** (phase 3), but for a kind of fog of the application, other than `SphericalFog`, which is refused | Phase 3: done |
-| The **camera** and the **lights** | Not part of the `World`: a model opened in the `SceneViewer` gets a default lighting (`fileLighting()`: the sun of `UrbanScape`, with its 2000 pixel, filtered shadow map) and a camera that sees it whole. The settings of the lights matter as much as their direction: with the default map of the engine (1000 pixels, hard), the shadows of a model opened showed steps that the original did not have | Phase 3 |
+| The **lights** | Not part of the `World`, written without them in format 1.0: a model opened in the `SceneViewer` gets a default lighting (`fileLighting()`: the sun of `UrbanScape`, with its 2000 pixel, filtered shadow map). The settings of the lights matter as much as their direction: with the default map of the engine (1000 pixels, hard), the shadows of a model opened showed steps that the original did not have. **Kept since format 1.1** (the `lighting` entry, with the shadow settings and the appearance of each light): the `SceneViewer` saves the lighting of the scene shown, and lights a model opened with its own lighting | Phase 3: done |
+| The **camera** | Not part of the `World`: a model opened in the `SceneViewer` gets a camera that sees it whole | Phase 3 |
 | The **class** of the shapes | A `Sphere` is read back as a plain `Element` with the same geometry: same image, but it cannot be rebuilt (`rebuild()` would empty it) | Phase 2 |
 
 ---
@@ -217,7 +222,7 @@ at **1.0**:
   | Version | Changes | Since |
   |---|---|---|
   | **1.0** | The World: its tree of Elements, their local matrices, vertices, normals, triangles, colors, specular settings and maps; the table of the maps; the background of the World | Aventura 3.5.0 |
-  | **1.1** | The atmosphere of the World (`world.atmosphere`: the haze, the spherical fogs, the switches of the two branches); to come in the same version: the lighting, the cameras, the renderings and the shots (phase 3) | Aventura 3.6.0 (in progress) |
+  | **1.1** | The atmosphere of the World (`world.atmosphere`: the haze, the spherical fogs, the switches of the two branches); the lighting (`lighting`: the ambient light, the directional, point and spot lights, their shadow settings and their appearance); to come in the same version: the cameras, the renderings and the shots (phase 3) | Aventura 3.6.0 (in progress) |
 
 ### Reading and rewriting older files
 
@@ -289,6 +294,18 @@ other, and **shots** that combine them:
 - A **rendering** is a named `RenderContext`, without what depends on the machine (the number of rendering threads).
 - A **shot** names a camera and a rendering; the **default shot** is the one an application shows when it opens
   the file and has no reason to choose another. A file may have cameras without shots, or no camera at all.
+- The **lighting** is the `Lighting` of the engine: the switch of the specular light, the ambient light, and the
+  lights in the order the engine combines them (`getShadowingLights()`, whatever their kind), so that the sums of
+  their colors are the same to the last bit. A light is a `"directional"`, `"point"` or `"spot"` light: its color,
+  its intensity without attenuation (`Light.getIntensity()`), its direction of propagation (the engine keeps the
+  opposite, the light vector), its position and its distance of reach, the angles of the cone of a spot light in
+  radians, as in the engine. Its `shadows`: cast or not, the size of the map (when it is not the default of its
+  kind), the filter, the back-face culling, the box covered (`"world"`, `"viewFrustum"`, `"element"`,
+  `"specific"`), or the element covered (`ShadowingLight.setShadowingElement()`). Its `appearance`, the
+  `LightAppearance` (the mode and the color of the glow, the sun disc, the flare, the shafts; its angles in degrees,
+  as in the engine). Every value equal to its default is left out. The static shadow casters are not saved: an
+  optimization of the execution (section 1). A kind of light of the application (a subclass of one of the three) is
+  refused, since it would be read back as its parent.
 - An **element** of the world is designated by the path of its indices in the tree (`"shadowingElement": [0, 2]`:
   the third sub-element of the first root element), not by its name, which may not be unique in a file written by
   hand.
@@ -315,7 +332,7 @@ A new package tree, `com.aventura.io`, in the new module only:
 ```
 com.aventura.io
 ├── ModelReader / ModelWriter            interfaces: read(InputStream | Path) -> ModelDocument, write(ModelDocument | World, ...)
-├── ModelDocument                        result of a read: the World + source file, source version, generator, warnings
+├── ModelDocument                        result of a read: the World, its lighting + source file, source version, generator, warnings
 ├── FormatVersion                        major.minor, parsed, ordered (a record)
 ├── SaveOptions / UpgradePolicy          ASK | UPGRADE | REFUSE, keepBackup, compress; UpgradeConfirmation callback
 ├── ModelFiles                           the facade: load(path), save(document | world, path, options)
@@ -327,6 +344,7 @@ com.aventura.io
     ├── JsonModelReader / JsonModelWriter
     ├── ModelToDto                       the mapper of the writer: World -> DTOs, table of the maps, relative paths
     ├── DtoToModel                       the mapper of the reader: check the DTOs, load the maps, build the World
+    ├── LightingToDto / DtoToLighting    the mappers of the lighting, which is not part of the World (format 1.1)
     ├── UnknownEntries                   the entries the DTOs have no place for, reported as warnings
     ├── CompactJsonPrinter               readable and compact text: a vertex or a triangle per line
     ├── JsonColors                       "#RRGGBB" / "#RRGGBBAA"
@@ -577,13 +595,16 @@ Each step ends with `mvn test` green (engine, and I/O module once it exists).
        (section 7).
     2. **Done (December 2026).** **Atmosphere**: the `atmosphere` entry of `world` (haze, spherical fogs, their switches). Round trip: the 10
        scenes of the documentation with an atmosphere render the same image, pixel for pixel, with it.
-    3. **Lighting**: the four kinds of lights, their colors and intensities, their shadow settings (cast or not, size
+    3. **Done (December 2026).** **Lighting**: the four kinds of lights, their colors and intensities, their shadow settings (cast or not, size
        of the map, filter, back-face culling, the box covered, the element covered by its path of indices) and their
-       `LightAppearance`. Round trip: the scenes rendered with the lighting read back give the same image.
+       `LightAppearance`. Round trip: the scenes rendered with the lighting read back give the same image (16 of the
+       19 scenes of the documentation saved, section 3; the 3 others differ by a few pixels, section 11). The
+       `SceneViewer` already saves the lighting of the scene shown and opens a model with its own lighting.
     4. **Cameras, renderings, shots**: `SceneCamera`, `Lens`, `Shot`, the named `RenderContext`, the default shot,
        `ModelDocument` with all of them; the writer writes format 1.1, and a file of format 1.0 saved over itself is
        an upgrade (asked, as section 4 says).
-    5. **The `SceneViewer`**: *Save model* writes the camera, the lighting and the rendering of the scene shown;
+    5. **The `SceneViewer`**: *Save model* writes the camera and the rendering of the scene shown (the lighting since
+       step 3);
        *Open model* shows the default shot of the file, its lighting and its atmosphere, so that a scene opened again
        is the scene saved (`TempleRuins` with its camera and its near plane at 0.10). The documentation (README,
        DESIGN, this document, the BACKLOG).
@@ -751,6 +772,17 @@ older reader. A cycle cannot occur since the tree is written as nested objects.
   `Element.getLocalTransformation()` for phase 1 (section 7).
 
 **Still open**
+
+- **The last bit of a direction of light.** The engine normalizes the direction of a directional or spot light when
+  it is given (`DirectionalLight` constructors, `SpotLight.setDirection()`) and keeps only the unit vector. The file
+  holds that unit vector, to the bit; read back, it is normalized again, and a unit vector normalized in float
+  arithmetic may change by one unit in the last place (its computed length is not exactly 1). The scene lit is the
+  same, the image may differ by a few pixels at the edges of the shadows (section 3). Two ways: a writer that
+  searches near the unit vector for one that the engine normalizes back to the same bits (no engine change, but
+  about 1% of the directions have no such neighbor, and the file then shows a direction that is not quite unit), or
+  an engine that keeps a vector already unit as it is given (a guard in the constructors and the setter of the
+  directions; the directions given today by the programs are far from unit and would not change). Proposal: the
+  engine guard, a few lines, to be decided.
 
 - **What the `RenderContext` mixes.** It holds options of very different kinds: what the scene looks like (the
   rendering type, the shadows, the textures, the halos of the lights, the atmosphere, the sharp edges), what depends

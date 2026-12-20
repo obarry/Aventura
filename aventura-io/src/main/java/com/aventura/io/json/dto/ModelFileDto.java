@@ -26,7 +26,8 @@
 package com.aventura.io.json.dto;
 
 /**
- * The whole file: its head (signature, version, generator), then the World. The root of the DTOs (Data Transfer
+ * The whole file: its head (signature, version, generator), then the World and the scene around it (format 1.1: its
+ * lighting). The root of the DTOs (Data Transfer
  * Objects) of the format: the JSON library reads a file into a ModelFileDto, and writes a ModelFileDto as a file.
  * <pre>
  * { "format": "AVENTURA3D", "version": "1.0", "generator": "Aventura 3D 3.5.0", "world": { ... } }
@@ -37,6 +38,7 @@ package com.aventura.io.json.dto;
  * @param version   the version of the format, "major.minor": the second entry
  * @param generator the program that wrote the file, informational only; optional
  * @param world     the World
+ * @param lighting  the lighting of the scene, not part of the World in the engine; optional (format 1.1)
  */
-public record ModelFileDto(String format, String version, String generator, WorldDto world) {
+public record ModelFileDto(String format, String version, String generator, WorldDto world, LightingDto lighting) {
 }

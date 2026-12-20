@@ -77,6 +77,20 @@ public final class ModelFiles {
 	}
 
 	/**
+	 * Saves a document with the default options.
+	 * @param document the document to save: its World and its scene (the lighting)
+	 * @param file     the file to write; its extension gives its format
+	 * @throws ModelUpgradeRefusedException if the save is an upgrade of the source file that the default policy refuses
+	 *                                      (see {@link SaveOptions})
+	 * @throws ModelIOException             if the format is unknown, only read, or cannot hold the document
+	 * @throws IOException                  if the file cannot be written
+	 * @since 3.6
+	 */
+	public static void save(ModelDocument document, Path file) throws IOException {
+		save(document, file, new SaveOptions());
+	}
+
+	/**
 	 * Saves a World built by the program, with the default options.
 	 * @param world the World to save
 	 * @param file  the file to write; its extension gives its format

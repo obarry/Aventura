@@ -95,7 +95,7 @@ public class JsonModelWriter implements ModelWriter {
 		// Everything that can be refused is refused here, before the file is touched
 		ModelToDto mapper = new ModelToDto(target.getParent(),
 				options.isWriteComputedMaps() ? mapsFolderName(target) : null);
-		String text = text(mapper, document.getWorld());
+		String text = text(mapper, document);
 
 		if (rewrite && options.isKeepBackup()) {
 			Files.copy(target, target.resolveSibling(target.getFileName() + ".bak"),
@@ -118,9 +118,9 @@ public class JsonModelWriter implements ModelWriter {
 	}
 
 	@Override
-	public void write(World world, OutputStream out, Path folder) throws IOException {
+	public void write(ModelDocument document, OutputStream out, Path folder) throws IOException {
 		Writer writer = new OutputStreamWriter(out, StandardCharsets.UTF_8);
-		writer.write(text(world, folder));
+		writer.write(text(document, folder));
 		writer.flush(); // not closed: the caller closes the stream
 	}
 
@@ -131,17 +131,27 @@ public class JsonModelWriter implements ModelWriter {
 	 * @throws ModelIOException if the World cannot be saved in this format
 	 */
 	String text(World world, Path folder) throws ModelIOException {
-		return text(new ModelToDto(folder), world);
+		return text(ModelDocument.newDocument(world), folder);
 	}
 
 	/**
-	 * @param mapper the mapper, which keeps the maps to write next to the model
-	 * @param world  the World to write
+	 * @param document the document to write: its World and its scene (the lighting)
+	 * @param folder   the folder of the model file, which the paths of the images are made relative to
 	 * @return the text of the file
-	 * @throws ModelIOException if the World cannot be saved in this format
+	 * @throws ModelIOException if the document cannot be saved in this format
 	 */
-	private String text(ModelToDto mapper, World world) throws ModelIOException {
-		ModelFileDto dto = mapper.toDto(world, generator());
+	String text(ModelDocument document, Path folder) throws ModelIOException {
+		return text(new ModelToDto(folder), document);
+	}
+
+	/**
+	 * @param mapper   the mapper, which keeps the maps to write next to the model
+	 * @param document the document to write
+	 * @return the text of the file
+	 * @throws ModelIOException if the document cannot be saved in this format
+	 */
+	private String text(ModelToDto mapper, ModelDocument document) throws ModelIOException {
+		ModelFileDto dto = mapper.toDto(document.getWorld(), document.getLighting(), generator());
 		JsonElement tree;
 		try {
 			tree = gson.toJsonTree(dto);
