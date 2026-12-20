@@ -88,9 +88,8 @@ saved and render the same image, pixel for pixel**, 10 of them once their atmosp
 `TempleRuins`, the haze and fog scenes). Since format 1.1, which saves the atmosphere, **19 of the 20 render the same
 image with it**; the last one, `ground_mist`, has a kind of fog of its own (`GroundMist`, the example of the
 Atmosphere Cookbook), which the writer refuses (see section 4). Saved with their **lighting** too (format 1.1),
-**16 of these 19 render the same image under the lighting read back**; the 3 others differ by a few pixels (2, 7 and
-17 pixels for `aventura_demo`, `metals` and `spotlights`): the direction of a directional or spot light is
-normalized again when it is read back, which may change the last bit of a component (see section 11, still open).
+**the 19 render the same image under the lighting read back**, pixel for pixel (the direction of a light is written
+as the program gave it, see section 11).
 The 6 scenes with textures computed by the program (`TempleRuins`, the
 metals) need the option `SaveOptions.writeComputedMaps()`, which writes these textures as PNG images next to the
 model (below). From a few KB to 16.6 MB per file (`TempleRuins`, 57,000 triangles, uncompressed; 1.1 MB with gzip).
@@ -297,8 +296,8 @@ other, and **shots** that combine them:
 - The **lighting** is the `Lighting` of the engine: the switch of the specular light, the ambient light, and the
   lights in the order the engine combines them (`getShadowingLights()`, whatever their kind), so that the sums of
   their colors are the same to the last bit. A light is a `"directional"`, `"point"` or `"spot"` light: its color,
-  its intensity without attenuation (`Light.getIntensity()`), its direction of propagation (the engine keeps the
-  opposite, the light vector), its position and its distance of reach, the angles of the cone of a spot light in
+  its intensity without attenuation (`Light.getIntensity()`), its direction of propagation as the program gave it,
+  of any length (`getGivenDirection()`: the engine derives the unit light vector from it), its position and its distance of reach, the angles of the cone of a spot light in
   radians, as in the engine. Its `shadows`: cast or not, the size of the map (when it is not the default of its
   kind), the filter, the back-face culling, the box covered (`"world"`, `"viewFrustum"`, `"element"`,
   `"specific"`), or the element covered (`ShadowingLight.setShadowingElement()`). Its `appearance`, the
@@ -553,6 +552,7 @@ Small and backward compatible; they are the only engine edits the I/O module nee
 | A getter for the **local** model matrix (for example `Element.getLocalTransformation()`), and for `hasTransformation` if useful | `Element` | `getTransformation()` returns the accumulated matrix. |
 | Remember where a `Texture` came from: its source (a file path, or the URL of a classpath resource, since `Texture(URL)` now exists) and the direction / orientation arguments; the same for the emission, specular and reflection maps, which are `Texture`s | `Texture` (new getters, filled by the file and URL constructors) | A saved file refers to a texture by path, which the writer makes relative to the model file. A texture created programmatically (`new Texture(w, h)`) has no source file: saving it is an error (see [section 10](#10-errors-and-validation)). |
 | `Light.getIntensity()`, the intensity without the attenuation at a point, and `ShadowingLight.getShadowingBoxType()` | `Light`, `ShadowingLight` | Phase 3 (the lighting). |
+| `getGivenDirection()`: the direction of a light as it was given, not normalized, kept next to the unit vector the engine derives from it | `DirectionalLight`, `SpotLight` | Phase 3 (the lighting): a unit vector normalized again may change in its last bit, the direction given gives back the same unit vector to the bit (section 11). |
 | Getters for the constructor parameters of the built-in shapes | `Sphere`, `Box`, `Cylinder`, `Cone`, `ConeFrustum`, `Torus`, `Pyramid`, `Trellis`, `Disc` | Phase 2 only. |
 | Optional: a way to set the vertex normals of a loaded element without `calculateNormals()` | existing `Vertex.setNormal()` is enough | Nothing to add if the reader sets them itself. |
 
@@ -597,8 +597,8 @@ Each step ends with `mvn test` green (engine, and I/O module once it exists).
        scenes of the documentation with an atmosphere render the same image, pixel for pixel, with it.
     3. **Done (December 2026).** **Lighting**: the four kinds of lights, their colors and intensities, their shadow settings (cast or not, size
        of the map, filter, back-face culling, the box covered, the element covered by its path of indices) and their
-       `LightAppearance`. Round trip: the scenes rendered with the lighting read back give the same image (16 of the
-       19 scenes of the documentation saved, section 3; the 3 others differ by a few pixels, section 11). The
+       `LightAppearance`. Round trip: the scenes rendered with the lighting read back give the same image (the 19
+       scenes of the documentation saved, section 3). The
        `SceneViewer` already saves the lighting of the scene shown and opens a model with its own lighting.
     4. **Cameras, renderings, shots**: `SceneCamera`, `Lens`, `Shot`, the named `RenderContext`, the default shot,
        `ModelDocument` with all of them; the writer writes format 1.1, and a file of format 1.0 saved over itself is
@@ -771,18 +771,18 @@ older reader. A cycle cannot occur since the tree is written as nested objects.
   distance) and `ShadowingLight.getShadowingBoxType()`. A few lines each, backward compatible, like
   `Element.getLocalTransformation()` for phase 1 (section 7).
 
-**Still open**
+- **The direction of a light as it was given (decided December 2026).** The engine normalized the direction of a
+  directional or spot light when it was given, and kept only the unit vector. Written to the bit and read back, it
+  was normalized again, and a unit vector normalized in float arithmetic may change by one unit in the last place
+  (its computed length is not exactly 1): 3 scenes of the documentation differed by a few pixels at the edges of
+  the shadows. Two other ways were set aside: a writer that searches near the unit vector for one that the engine
+  normalizes back to the same bits (about 1% of the directions have none), and a guard that keeps a vector already
+  unit as it is given (a change of the normalization). `DirectionalLight` and `SpotLight` now keep the direction as
+  it was given next to the unit vector (`getGivenDirection()`, section 7): the file holds it, the reader gives it
+  back to the engine, which derives the same unit vector from the same numbers. The rendering does not change, and
+  the file shows the direction of the program (`[0.4, 0.8, -0.7]`).
 
-- **The last bit of a direction of light.** The engine normalizes the direction of a directional or spot light when
-  it is given (`DirectionalLight` constructors, `SpotLight.setDirection()`) and keeps only the unit vector. The file
-  holds that unit vector, to the bit; read back, it is normalized again, and a unit vector normalized in float
-  arithmetic may change by one unit in the last place (its computed length is not exactly 1). The scene lit is the
-  same, the image may differ by a few pixels at the edges of the shadows (section 3). Two ways: a writer that
-  searches near the unit vector for one that the engine normalizes back to the same bits (no engine change, but
-  about 1% of the directions have no such neighbor, and the file then shows a direction that is not quite unit), or
-  an engine that keeps a vector already unit as it is given (a guard in the constructors and the setter of the
-  directions; the directions given today by the programs are far from unit and would not change). Proposal: the
-  engine guard, a few lines, to be decided.
+**Still open**
 
 - **What the `RenderContext` mixes.** It holds options of very different kinds: what the scene looks like (the
   rendering type, the shadows, the textures, the halos of the lights, the atmosphere, the sharp edges), what depends

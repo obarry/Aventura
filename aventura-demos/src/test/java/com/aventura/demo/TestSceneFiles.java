@@ -89,7 +89,7 @@ public class TestSceneFiles {
 	public void testLighting() throws IOException {
 		// The lighting is saved next to the World (format 1.1): directional, point and spot lights, their shadow maps.
 		// Read back, the scene under its own lighting read back is the original image.
-		for (String name : new String[] { "spot_shadows.jpg", "point_shadows.jpg", "urbanscape_street.jpg" }) {
+		for (String name : new String[] { "spotlights.jpg", "spot_shadows.jpg", "point_shadows.jpg", "urbanscape_street.jpg" }) {
 			DemoScene scene = DocumentationImages.scenes().get(name).get();
 			Path file = temp.getRoot().toPath().resolve(SceneViewer.sceneName(name) + ".av3d");
 			ModelFiles.save(ModelDocument.newDocument(scene.getWorld(), scene.getLighting()), file);

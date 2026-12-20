@@ -105,9 +105,10 @@ final class LightingToDto {
 		Float maxDistance = null, outer = null, inner = null;
 		if (light.getClass() == DirectionalLight.class) {
 			type = "directional";
-			// The engine keeps the light vector, towards the light: the file has the direction of propagation
-			Vector3 v = light.getLightVectorAtPoint(null);
-			direction = new float[] { -v.getX(), -v.getY(), -v.getZ() };
+			// The direction as the program gave it, not the unit light vector the engine derives from it: read back, the
+			// engine derives the same light vector from the same numbers, to the bit (normalized again, a unit vector
+			// may change in its last bit)
+			direction = xyz(((DirectionalLight) light).getGivenDirection());
 		} else if (light.getClass() == PointLight.class || light.getClass() == SpotLight.class) {
 			PointLight p = (PointLight) light;
 			Vector4 at = p.getPosition();
@@ -115,8 +116,7 @@ final class LightingToDto {
 			maxDistance = p.getMaxDistance();
 			if (p instanceof SpotLight s) {
 				type = "spot";
-				Vector3 d = s.getDirection();
-				direction = new float[] { d.getX(), d.getY(), d.getZ() };
+				direction = xyz(s.getGivenDirection()); // as given, for the same reason
 				outer = s.getOuterAngle();
 				inner = s.getInnerAngle();
 			} else {
@@ -129,6 +129,10 @@ final class LightingToDto {
 		return new LightDto(type, light.isEnabled() ? null : Boolean.FALSE, color(light.getLightColor()),
 				light.getIntensity() == 1 ? null : light.getIntensity(), position, direction, maxDistance, outer, inner,
 				shadows(light, world, where), appearance(light.getAppearance()));
+	}
+
+	private static float[] xyz(Vector3 v) {
+		return new float[] { v.getX(), v.getY(), v.getZ() };
 	}
 
 	/** @return the settings of the shadows that differ from the defaults, null if none does */

@@ -55,8 +55,12 @@ import com.aventura.model.perspective.PerspectiveType;
 
 public class DirectionalLight extends ShadowingLight {
 	
-	//protected Vector3 direction;
-	protected Vector3 light_vector; // = -direction
+	// The direction as it was given (a constructor, or the opposite of the vector given to setLightVector()): kept as
+	// is, so that it can be given back to the bit (a model file writes it, and its reader gives it to a constructor,
+	// which computes the same light vector from the same numbers). A unit vector normalized again in float arithmetic
+	// may change in its last bit: the given direction avoids that second normalization.
+	protected Vector3 givenDirection;
+	protected Vector3 light_vector; // = -direction, normalized: the vector used for the shading
 	
 	/**
 	 * Create Directional Light using direction as vector of the light, with default intensity.
@@ -74,7 +78,7 @@ public class DirectionalLight extends ShadowingLight {
 	public DirectionalLight(Vector3 direction) {
 		super(Light.DEFAULT_LIGHT_INTENSITY);
 		if (Tracer.function) Tracer.traceFunction(this.getClass(), "creating Directional Light. Direction : " + direction);
-		this.light_vector = direction.times(-1).normalize(); // light vector (the opposite) is normalized
+		setDirection(direction);
 	}
 	
 	/**
@@ -86,7 +90,7 @@ public class DirectionalLight extends ShadowingLight {
 		super(intensity);
 		if (Tracer.function) Tracer.traceFunction(this.getClass(), "creating Directional Light. Direction : " + direction + " Intensity : " + intensity);
 		//this.direction = new Vector3(direction).normalize(); // direction vector is normalized
-		this.light_vector = direction.times(-1).normalize(); // light vector (the opposite) is normalized
+		setDirection(direction);
 	}
 
 	/**
@@ -99,7 +103,7 @@ public class DirectionalLight extends ShadowingLight {
 	public DirectionalLight(Vector3 direction, int shadowingBox_type) {
 		super(Light.DEFAULT_LIGHT_INTENSITY, shadowingBox_type);
 		if (Tracer.function) Tracer.traceFunction(this.getClass(), "creating Directional Light. Direction : " + direction);
-		this.light_vector = direction.times(-1).normalize(); // light vector (the opposite) is normalized
+		setDirection(direction);
 	}
 	
 	/**
@@ -112,7 +116,7 @@ public class DirectionalLight extends ShadowingLight {
 		super(intensity, shadowingBox_type);
 		if (Tracer.function) Tracer.traceFunction(this.getClass(), "creating Directional Light. Direction : " + direction + " Intensity : " + intensity);
 		//this.direction = new Vector3(direction).normalize(); // direction vector is normalized
-		this.light_vector = direction.times(-1).normalize(); // light vector (the opposite) is normalized
+		setDirection(direction);
 	}
 
 //	/**
@@ -174,10 +178,32 @@ public class DirectionalLight extends ShadowingLight {
 	// getLightColorAtPoint() removed: was a broken stub returning null, now covered by Light's
 	// default implementation.
 
+	/**
+	 * Sets the direction of the light, for the constructors.
+	 * @param direction the direction in which the light propagates (from the light towards the scene), any length: the
+	 *                  light vector used for shading is its opposite, normalized; the direction itself is kept as given
+	 */
+	private void setDirection(Vector3 direction) {
+		this.givenDirection = new Vector3(direction);
+		this.light_vector = direction.times(-1).normalize(); // light vector (the opposite) is normalized
+	}
+
+	/**
+	 * The direction of the light as it was given to a constructor (or the opposite of the vector given to
+	 * setLightVector()), not normalized: the light vector used for shading (getLightVectorAtPoint()) is its opposite,
+	 * normalized. Giving it back to a constructor gives the same light vector, to the bit.
+	 * @return a copy of the direction given
+	 * @since 3.6
+	 */
+	public Vector3 getGivenDirection() {
+		return new Vector3(givenDirection);
+	}
+
 	@Override
 	public void setLightVector(Vector3 light) {
 		// NOTE: no longer derives intensity from the vector's length -- same fix as the
 		// constructor below, see its Javadoc for why.
+		this.givenDirection = light.times(-1); // the opposite, exact (a change of sign)
 		this.light_vector = new Vector3(light).normalize();
 	}
 

@@ -38,8 +38,8 @@ package com.aventura.io.json.dto;
  * @param intensity   the intensity, without the attenuation of a point or spot light (Light.getIntensity());
  *                    optional, 1 by default
  * @param position    the position of the light (x, y, z): point and spot lights only
- * @param direction   the direction of propagation of the light, from the light towards the scene (x, y, z), a unit
- *                    vector: directional and spot lights only
+ * @param direction   the direction of propagation of the light, from the light towards the scene (x, y, z), as the
+ *                    program gave it, of any length (getGivenDirection()): directional and spot lights only
  * @param maxDistance the distance beyond which the light no longer lights: point and spot lights only
  * @param outerAngle  the half-angle of the cone, in radians as in the engine: spot lights only
  * @param innerAngle  the half-angle of the fully lit core, in radians: spot lights only
