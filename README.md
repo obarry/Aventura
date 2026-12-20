@@ -520,7 +520,7 @@ For each frame, every element's vertices are moved through its transformation ch
 | `com.aventura.engine` | `RenderEngine`, `TriangleRasterizer`, `ZBuffer`, fragment consumers |
 | `com.aventura.view` | `GUIView` (abstract display), `ImageView` (GUI-independent images), `SwingView`, `MapView` (maps of values) |
 | `com.aventura.demo` | Demo applications (module `aventura-demos`) |
-| `com.aventura.io` | Model files (module `aventura-io`): `ModelFiles` (load, save), `ModelFormats`, `ModelReader` / `ModelWriter`, `ModelDocument` (the World and its lighting), `SaveOptions` |
+| `com.aventura.io` | Model files (module `aventura-io`): `ModelFiles` (load, save), `ModelFormats`, `ModelReader` / `ModelWriter`, `ModelDocument` (the World and its scene, its `Builder`), `SceneCamera`, `Lens`, `Rendering`, `Shot`, `SaveOptions` |
 | `com.aventura.io.json` | The Aventura format `.av3d`: `JsonModelReader`, `JsonModelWriter`, and its DTOs (`dto`) |
 
 ### Rendering options
@@ -577,11 +577,20 @@ World world = document.getWorld();                                  // ready to 
 
 ModelFiles.save(ModelDocument.newDocument(world, lighting), Path.of("temple.av3d"));  // with its lighting
 Lighting lit = document.getLighting();                              // the lighting read, null if the file has none
+
+// The whole scene: a shot is a camera (eye, point of interest, lens) with a rendering
+SceneCamera camera = SceneCamera.zUp("orbit", eye, poi, Lens.of(perspectiveContext.getPerspective()));
+Shot overview = new Shot("overview", camera, new Rendering("quality", renderContext));
+ModelFiles.save(ModelDocument.builder(world).lighting(lighting).defaultShot(overview).build(), Path.of("temple.av3d"));
+
+Shot shot = ModelFiles.load(Path.of("temple.av3d")).getDefaultShot();  // null if the file has none
+Camera again = shot.camera().toCamera();                                // the same Camera, to the bit
+PerspectiveContext lens = shot.camera().getLens().toPerspectiveContext(1000);  // for an image 1000 pixels wide
 ```
 
 The Aventura format (`.av3d`) is a JSON text, one vertex or triangle per line, that keeps the whole tree of Elements with their **local** matrices, their vertices and normals, their triangles, colors and specular settings, and the table of their maps (textures, emission, specular and reflection maps), referred to by the path of their image relative to the model file, so that a model and its images can move together. Read back, a World gives the same image, pixel for pixel: the 20 scenes of the documentation are checked this way. Options (`SaveOptions`): gzip compression (`.av3d.gz`, or `compress(true)`; the reader recognizes it whatever the name), the textures computed by the program written as PNG images next to the model (`writeComputedMaps(true)`), and the rewriting of a file in a newer version of the format, which is never silent (an `UpgradeConfirmation` asks first). The reader refuses a broken file with a message that says where (`temple.av3d: element 'island20' > 'trees460', triangle 12: vertex index 40 out of range (0 to 35)`), and warns about what it does not know.
 
-The file holds the World, with its atmosphere and, next to it, the lighting of the scene (every kind of light with its shadow settings and its appearance) since format 1.1; the cameras and the rendering settings come with the rest of phase 3 of the plan, the built-in shapes written as their parameters with phase 2, OBJ and glTF with phase 4. The design (the format, its versions, the DTOs that keep the file and the engine apart, the tests) is described in [MODEL_FILE_IO.md](docs/MODEL_FILE_IO.md).
+The file holds the World, with its atmosphere and, next to it, the scene since format 1.1: the lighting (every kind of light with its shadow settings and its appearance), the cameras with their lens (no pixels: the application chooses the size of its image), the renderings (named `RenderContext`, without the number of threads nor the debug aids) and the shots that combine them, with the default one. The built-in shapes written as their parameters with phase 2, OBJ and glTF with phase 4. The design (the format, its versions, the DTOs that keep the file and the engine apart, the tests) is described in [MODEL_FILE_IO.md](docs/MODEL_FILE_IO.md).
 
 ## Demos
 
@@ -706,7 +715,7 @@ Aventura/
 - Lights are invisible by default. `RenderContext.setLightGlow(true)` draws a halo around point and spot lights (hidden by the objects in front of them); the sun (directional lights) is drawn as a disc and a halo in the sky, with a lens flare, and optionally light shafts; and the halos are not drawn in `LINE` rendering nor under an orthographic perspective.
 - The atmosphere has a haze that depends on the distance only (a single color for the whole sky, no warmer haze towards the sun, no mist in the valleys) and spherical fogs with a soft parabolic profile; the extinction is the same for the three color channels, nothing is lit by the sun through a fog (no light scattering, the fog has its own color) and the fogs do not fade the sun or the halos of the point lights. It is not drawn in `LINE` rendering nor under an orthographic perspective.
 - Textures are loaded from an image file or from a URL, such as a resource of the classpath (`new Texture(MyApp.class.getResource("/texture/moon.jpg"))`), as the demos do.
-- Model files (`aventura-io`) hold the World, its atmosphere and its lighting (format 1.1, but for a kind of fog or of light of the application): not yet the cameras (phase 3), the built-in shapes are read back as plain Elements with the same geometry (phase 2), and the only format is the Aventura one (OBJ and glTF: phase 4). See [MODEL_FILE_IO.md](docs/MODEL_FILE_IO.md).
+- Model files (`aventura-io`) hold the World, its atmosphere, its lighting, its cameras, renderings and shots (format 1.1, but for a kind of fog or of light of the application; the debug aids of a rendering, such as the landmarks, are not saved); the `SceneViewer` does not save and open the camera yet (phase 3, step 5), the built-in shapes are read back as plain Elements with the same geometry (phase 2), and the only format is the Aventura one (OBJ and glTF: phase 4). See [MODEL_FILE_IO.md](docs/MODEL_FILE_IO.md).
 
 ## License
 

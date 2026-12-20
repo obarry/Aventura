@@ -62,7 +62,7 @@ public class TestDtoJson {
 				List.of(window));
 
 		WorldDto world = new WorldDto("demo", null, "#000000", null, null, maps, List.of(building));
-		return new ModelFileDto(Av3dFormat.SIGNATURE, Av3dFormat.VERSION.toString(), "Aventura 3D test", world, null);
+		return new ModelFileDto(Av3dFormat.SIGNATURE, Av3dFormat.VERSION.toString(), "Aventura 3D test", world, null, null, null, null, null);
 	}
 
 	@Test

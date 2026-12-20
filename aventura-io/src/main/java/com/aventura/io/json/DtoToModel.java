@@ -32,6 +32,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.aventura.io.ModelDocument;
 import com.aventura.io.ModelIOException;
 import com.aventura.io.json.dto.AtmosphereDto;
 import com.aventura.io.json.dto.BackgroundGradientDto;
@@ -58,7 +59,6 @@ import com.aventura.model.texture.Texture;
 import com.aventura.model.texture.TextureLoadException;
 import com.aventura.model.world.Element;
 import com.aventura.model.world.Vertex;
-import com.aventura.model.light.Lighting;
 import com.aventura.model.world.World;
 import com.aventura.model.world.triangle.Triangle;
 
@@ -111,29 +111,26 @@ final class DtoToModel {
 	 * @throws ModelIOException if the World is not valid, or if an image cannot be read
 	 */
 	World toModel(WorldDto world) throws ModelIOException {
-		return toScene(new ModelFileDto(null, null, null, world, null)).world();
-	}
-
-	/**
-	 * A World and the scene around it, as read.
-	 * @param world    the World
-	 * @param lighting its lighting, null if the file has none
-	 */
-	record Scene(World world, Lighting lighting) {
+		return toDocument(new ModelFileDto(null, null, null, world, null, null, null, null, null)).build().getWorld();
 	}
 
 	/**
 	 * @param file the whole file, checked by none of the passes yet
-	 * @return the World and its scene, built
+	 * @return the builder of the document: the World and its scene (lighting, cameras, renderings, shots), built; the
+	 *         reader adds the source
 	 * @throws ModelIOException if the file is not valid, or if an image cannot be read
 	 */
-	Scene toScene(ModelFileDto file) throws ModelIOException {
+	ModelDocument.Builder toDocument(ModelFileDto file) throws ModelIOException {
 		DtoToLighting lighting = new DtoToLighting(this);
+		DtoToScene scene = new DtoToScene(this);
 		check(file.world());
 		lighting.check(file.lighting(), file.world());
+		scene.check(file);
 		loadMaps(file.world().maps());
 		World world = build(file.world());
-		return new Scene(world, lighting.build(world));
+		ModelDocument.Builder document = ModelDocument.builder(world).lighting(lighting.build(world));
+		scene.addTo(document);
+		return document;
 	}
 
 	ModelIOException error(String where, String what) {

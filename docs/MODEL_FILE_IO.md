@@ -89,7 +89,10 @@ saved and render the same image, pixel for pixel**, 10 of them once their atmosp
 image with it**; the last one, `ground_mist`, has a kind of fog of its own (`GroundMist`, the example of the
 Atmosphere Cookbook), which the writer refuses (see section 4). Saved with their **lighting** too (format 1.1),
 **the 19 render the same image under the lighting read back**, pixel for pixel (the direction of a light is written
-as the program gave it, see section 11).
+as the program gave it, see section 11). Saved whole, with a **shot** (the camera of the scene, its lens and its
+rendering) and rendered from the shot read back, **18 of the 19 give the same image**; the last one,
+`aventura_demo`, draws the landmarks of the world, a debug aid the renderings do not save (section 4): without
+them, it gives the same image too.
 The 6 scenes with textures computed by the program (`TempleRuins`, the
 metals) need the option `SaveOptions.writeComputedMaps()`, which writes these textures as PNG images next to the
 model (below). From a few KB to 16.6 MB per file (`TempleRuins`, 57,000 triangles, uncompressed; 1.1 MB with gzip).
@@ -99,7 +102,7 @@ What phase 1 does not keep:
 |---|---|---|
 | The **atmosphere** of the `World` (haze, fogs) | Written without it in format 1.0. **Kept since format 1.1** (phase 3), but for a kind of fog of the application, other than `SphericalFog`, which is refused | Phase 3: done |
 | The **lights** | Not part of the `World`, written without them in format 1.0: a model opened in the `SceneViewer` gets a default lighting (`fileLighting()`: the sun of `UrbanScape`, with its 2000 pixel, filtered shadow map). The settings of the lights matter as much as their direction: with the default map of the engine (1000 pixels, hard), the shadows of a model opened showed steps that the original did not have. **Kept since format 1.1** (the `lighting` entry, with the shadow settings and the appearance of each light): the `SceneViewer` saves the lighting of the scene shown, and lights a model opened with its own lighting | Phase 3: done |
-| The **camera** | Not part of the `World`: a model opened in the `SceneViewer` gets a camera that sees it whole | Phase 3 |
+| The **camera** | Not part of the `World`: a model opened in the `SceneViewer` gets a camera that sees it whole. **Kept since format 1.1**, with its lens, the rendering and the shots (`cameras`, `renderings`, `shots`, `defaultShot`); the `SceneViewer` uses them in step 5 | Phase 3: done in the files |
 | The **class** of the shapes | A `Sphere` is read back as a plain `Element` with the same geometry: same image, but it cannot be rebuilt (`rebuild()` would empty it) | Phase 2 |
 
 ---
@@ -221,7 +224,7 @@ at **1.0**:
   | Version | Changes | Since |
   |---|---|---|
   | **1.0** | The World: its tree of Elements, their local matrices, vertices, normals, triangles, colors, specular settings and maps; the table of the maps; the background of the World | Aventura 3.5.0 |
-  | **1.1** | The atmosphere of the World (`world.atmosphere`: the haze, the spherical fogs, the switches of the two branches); the lighting (`lighting`: the ambient light, the directional, point and spot lights, their shadow settings and their appearance); to come in the same version: the cameras, the renderings and the shots (phase 3) | Aventura 3.6.0 (in progress) |
+  | **1.1** | The atmosphere of the World (`world.atmosphere`: the haze, the spherical fogs, the switches of the two branches); the lighting (`lighting`: the ambient light, the directional, point and spot lights, their shadow settings and their appearance); the cameras with their lens (`cameras`), the renderings (`renderings`), the shots and the default one (`shots`, `defaultShot`) | Aventura 3.6.0 (in progress) |
 
 ### Reading and rewriting older files
 
@@ -286,13 +289,28 @@ other, and **shots** that combine them:
 
 - The **atmosphere** belongs to the `World` in the engine, so it is an entry of `world`. The lighting, the cameras,
   the renderings and the shots are not part of the `World`: they stand next to it.
-- A **camera** has a name, its eye, the point it looks at (`poi`) and its up vector, and its **lens**: the type of
-  projection and the bounds of the view plane at the near distance, with the far distance (the frustum of the
-  camera, asymmetric if need be). One lens per camera, as one `PerspectiveContext` per `Camera`. The size of the
-  image in pixels is not in the file: the application builds the `PerspectiveContext` for its window.
-- A **rendering** is a named `RenderContext`, without what depends on the machine (the number of rendering threads).
+- A **camera** has a name, its eye, the point it looks at (`poi`) and its up vector (left out when it is the Z
+  axis), and its **lens**: the type of projection and the bounds of the view plane at the near distance, with the
+  far distance (the frustum of the camera, asymmetric if need be). One lens per camera, as one `PerspectiveContext`
+  per `Camera`. The file holds what the program gave to make the `Camera` (eye, point of interest, up), not the
+  `Camera`, which keeps only its LookAt matrix: made again from the same numbers, the matrix is the same, to the bit
+  (`SceneCamera.toCamera()`). The lens holds the six bounds the projection is computed from (`Lens.of(Perspective)`),
+  so the projection read back is the same, to the bit.
+- The size of the image in pixels is not in the file: the application makes the `PerspectiveContext` of a lens for
+  its window, from a width in pixels (`Lens.toPerspectiveContext(pixelWidth)`, the height following the proportions
+  of the lens, as with `new PerspectiveContext(pixelWidth, width, height, ...)`) or from a number of pixels per unit
+  (`Lens.toPerspectiveContextWithPPU(ppu)`, as with the constructors that take a PPU: their height in pixels is
+  rounded down, 562 pixels for 1000 × 0.5625, where the other way gives 563). No change in the engine.
+- A **rendering** is a named `RenderContext` (`Rendering`): what the scene looks like, the type of rendering, the
+  lines, the back-face culling, the textures, the shadows, the reflections and their Fresnel effect, the edges
+  (angle, color), the glows of the lights and their mode, the atmosphere, the mipmapping, the light shafts, the
+  monochrome color; each left out when it is the default of a new `RenderContext`. Not saved: what depends on the
+  machine (the number of rendering threads) and the debug aids (the landmarks, the normals, the light vectors and
+  their colors), which are the defaults of the engine when read back.
 - A **shot** names a camera and a rendering; the **default shot** is the one an application shows when it opens
-  the file and has no reason to choose another. A file may have cameras without shots, or no camera at all.
+  the file and has no reason to choose another. A file may have cameras without shots, or no camera at all. The
+  names are unique in each list; the reader refuses a shot that names a camera or a rendering the file does not
+  have, and a default shot that is not one of its shots.
 - The **lighting** is the `Lighting` of the engine: the switch of the specular light, the ambient light, and the
   lights in the order the engine combines them (`getShadowingLights()`, whatever their kind), so that the sums of
   their colors are the same to the last bit. A light is a `"directional"`, `"point"` or `"spot"` light: its color,
@@ -331,7 +349,9 @@ A new package tree, `com.aventura.io`, in the new module only:
 ```
 com.aventura.io
 ├── ModelReader / ModelWriter            interfaces: read(InputStream | Path) -> ModelDocument, write(ModelDocument | World, ...)
-├── ModelDocument                        result of a read: the World, its lighting + source file, source version, generator, warnings
+├── ModelDocument                        result of a read: the World, its scene + source file, source version, generator, warnings; its Builder
+├── SceneCamera, Lens                    a named camera: eye, point of interest, up, and its lens (type, six bounds) (format 1.1)
+├── Rendering, Shot                      a named RenderContext; a shot: a camera and a rendering (format 1.1)
 ├── FormatVersion                        major.minor, parsed, ordered (a record)
 ├── SaveOptions / UpgradePolicy          ASK | UPGRADE | REFUSE, keepBackup, compress; UpgradeConfirmation callback
 ├── ModelFiles                           the facade: load(path), save(document | world, path, options)
@@ -344,6 +364,7 @@ com.aventura.io
     ├── ModelToDto                       the mapper of the writer: World -> DTOs, table of the maps, relative paths
     ├── DtoToModel                       the mapper of the reader: check the DTOs, load the maps, build the World
     ├── LightingToDto / DtoToLighting    the mappers of the lighting, which is not part of the World (format 1.1)
+    ├── SceneToDto / DtoToScene          the mappers of the cameras, the renderings and the shots (format 1.1)
     ├── UnknownEntries                   the entries the DTOs have no place for, reported as warnings
     ├── CompactJsonPrinter               readable and compact text: a vertex or a triangle per line
     ├── JsonColors                       "#RRGGBB" / "#RRGGBBAA"
@@ -600,9 +621,11 @@ Each step ends with `mvn test` green (engine, and I/O module once it exists).
        `LightAppearance`. Round trip: the scenes rendered with the lighting read back give the same image (the 19
        scenes of the documentation saved, section 3). The
        `SceneViewer` already saves the lighting of the scene shown and opens a model with its own lighting.
-    4. **Cameras, renderings, shots**: `SceneCamera`, `Lens`, `Shot`, the named `RenderContext`, the default shot,
-       `ModelDocument` with all of them; the writer writes format 1.1, and a file of format 1.0 saved over itself is
-       an upgrade (asked, as section 4 says).
+    4. **Done (December 2026).** **Cameras, renderings, shots**: `SceneCamera`, `Lens`, `Rendering` (a named
+       `RenderContext`), `Shot`, the default shot, `ModelDocument` with all of them and its `Builder`; the writer
+       writes format 1.1, and a file of format 1.0 saved over itself is an upgrade (asked, as section 4 says).
+       Round trip: every shot read back renders the image of the shot written (18 of the 19 scenes of the
+       documentation saved whole, section 3).
     5. **The `SceneViewer`**: *Save model* writes the camera and the rendering of the scene shown (the lighting since
        step 3);
        *Open model* shows the default shot of the file, its lighting and its atmosphere, so that a scene opened again
@@ -745,8 +768,10 @@ older reader. A cycle cannot occur since the tree is written as nested objects.
   still image, a cheaper one while the camera moves). The file therefore holds **named lists**, `cameras` (each with
   its lens) and `renderings`, and **shots** that combine a camera and a rendering, with a `defaultShot` (format 1.1,
   section 4). In the API: `SceneCamera` (name, eye, point of interest, up, `Lens`; `toCamera()`,
-  `lens().toPerspectiveContext(pixelWidth)`), the renderings as named `RenderContext`, `Shot` (name, camera,
-  rendering). The word *view* is kept out of the module, since `com.aventura.view` already has `GUIView`,
+  `getLens().toPerspectiveContext(pixelWidth)`), `Rendering` (a name and a frozen copy of a `RenderContext`: a
+  label, not an object of the engine as the `Lighting` is), `Shot` (name, camera, rendering). A `ModelDocument` is
+  made with a builder (`ModelDocument.builder(world).lighting(...).shot(...).defaultShot(...).build()`; a shot
+  brings its camera and its rendering; `toBuilder()` starts from a document read, its source kept). The word *view* is kept out of the module, since `com.aventura.view` already has `GUIView`,
   `ImageView`, `SwingView`, `MapView`. The `Lighting` stays single for now (one scene, one lighting); several
   lightings (day and night) would follow the same pattern of a named list, as a minor version.
 - **The perspective with the camera (decided December 2026): the lens is saved, not the screen.** The camera of

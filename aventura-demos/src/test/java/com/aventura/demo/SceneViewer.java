@@ -755,16 +755,15 @@ public class SceneViewer {
 		ModelDocument read = documents.get(name);
 		// A scene opened from a file keeps what is known of its file (an upgrade asks first), with the lighting shown
 		ModelDocument document = read == null ? ModelDocument.newDocument(world, lighting)
-				: new ModelDocument(world, lighting, read.getSourceFile(), read.getSourceVersion(), read.getGenerator(),
-						read.getWarnings());
+				: read.toBuilder().lighting(lighting).build();
 		// The textures computed by the demos (the foliage of TempleRuins...) are written as PNG images next to the model
 		SaveOptions options = new SaveOptions().upgradeConfirmation(this::confirmUpgrade).keepBackup(true)
 				.writeComputedMaps(true);
 		try {
 			ModelFiles.save(document, file, options); // over its own file in another version: asks first
 			// From now on the scene comes from this file, in the current version of the format
-			documents.put(name, new ModelDocument(world, lighting, file.toAbsolutePath().normalize(), Av3dFormat.VERSION,
-					null, List.of()));
+			documents.put(name, ModelDocument.builder(world).lighting(lighting)
+					.source(file.toAbsolutePath().normalize(), Av3dFormat.VERSION, null, List.of()).build());
 			SwingUtilities.invokeLater(() -> frame.setTitle(TITLE + " - " + name + " - saved to " + file.getFileName()));
 		} catch (ModelUpgradeRefusedException e) {
 			SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(frame,

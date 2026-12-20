@@ -121,8 +121,8 @@ public class JsonModelReader implements ModelReader {
 			throw new ModelIOException(source + ": " + e.getMessage(), e);
 		}
 
-		DtoToModel.Scene scene = new DtoToModel(folder, source, warnings).toScene(dto);
-		return new ModelDocument(scene.world(), scene.lighting(), file, version, dto.generator(), warnings);
+		ModelDocument.Builder document = new DtoToModel(folder, source, warnings).toDocument(dto);
+		return document.source(file, version, dto.generator(), warnings).build();
 	}
 
 	/**

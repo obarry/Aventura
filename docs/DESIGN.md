@@ -1550,7 +1550,7 @@ xychart-beta
 | Lights | Invisible by default; optional halo of point and spot lights, and disc, halo, lens flare and optional light shafts of the sun (`setLightGlow`), hidden by the objects |
 | Atmosphere | A haze that depends on the distance only and spherical fogs with a soft edge (one color each, same extinction for each channel, no scattering of the light of the sun), as a post-process (`World.setAtmosphere`, `RenderContext.setAtmosphere`); not in `LINE` rendering nor orthographic |
 | Display | Swing is the only toolkit with a dedicated view; others go through `ImageView` and its frame listener. The image is copied into the window by Java's software routines: on a screen scaled by the system (HiDPI, e.g. 200%), it is enlarged at each frame, a few ms per image (BACKLOG §6) |
-| Assets | Textures loaded from an image file or a URL (e.g. a classpath resource, `new Texture(URL)`, as the demos do). Model files (`aventura-io`, format 1.1): the World, its atmosphere and its lighting, not yet its cameras, the shapes read back as plain Elements; the Aventura format only ([MODEL_FILE_IO.md](MODEL_FILE_IO.md)) |
+| Assets | Textures loaded from an image file or a URL (e.g. a classpath resource, `new Texture(URL)`, as the demos do). Model files (`aventura-io`, format 1.1): the World, its atmosphere, its lighting, its cameras, renderings and shots, the shapes read back as plain Elements; the Aventura format only ([MODEL_FILE_IO.md](MODEL_FILE_IO.md)) |
 | API | `PerspectiveContext` mixes lens and pixel size (see §9) |
 
 ### Roadmap (candidate items)

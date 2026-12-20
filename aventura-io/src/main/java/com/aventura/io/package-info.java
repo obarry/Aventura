@@ -30,6 +30,10 @@
  * {@link com.aventura.model.world.Element}s with their local matrices, colors and textures; other formats (OBJ,
  * glTF 2.0) will come later, through the same reader and writer interfaces.
  * <p>
+ * Since format 1.1 a file holds the scene around the World too, in a {@link com.aventura.io.ModelDocument}: the
+ * lighting, the cameras ({@link com.aventura.io.SceneCamera}, with their {@link com.aventura.io.Lens}), the renderings
+ * ({@link com.aventura.io.Rendering}) and the shots that combine them ({@link com.aventura.io.Shot}).
+ * <p>
  * This package lives in its own module, {@code aventura-io}: it depends on the engine and on a JSON library, the
  * engine depends on neither. The design, the file format and the plan are in {@code docs/MODEL_FILE_IO.md}.
  */
