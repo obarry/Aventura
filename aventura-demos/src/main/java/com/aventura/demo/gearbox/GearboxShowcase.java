@@ -123,11 +123,14 @@ import com.aventura.view.SwingView;
  * <li><b>Close-up</b> (key C): a narrow field of view on the first stage, where the pinion drives its wheel, the camera
  *     swinging slowly from side to side.</li>
  * </ul>
+ * Each of them in a perspective or an orthographic projection (key P), as a CAD software shows a part: in the
+ * orthographic projection, the parallel edges stay parallel and a length has the same size at every distance (see
+ * setOrthographic()).
  *
  * <h2>Menus</h2>
  * <ul>
- * <li>Camera: the camera, reset, the field of view, and the statistics (key I), with the rendering times of the last lap
- *     of the helicopter.</li>
+ * <li>Camera: the camera, the orthographic projection, reset, the field of view, and the statistics (key I), with the
+ *     rendering times of the last lap of the helicopter.</li>
  * <li>Gears: turn or stop (Space), the speed of the input shaft, the direction, the protection against the
  *     stroboscopic effect (see advanceGears()), and the exploded view (key X), which lifts the shafts out of the
  *     casing.</li>
@@ -313,6 +316,10 @@ public class GearboxShowcase {
 	CameraMode cameraMode = CameraMode.HELICOPTER;
 	Rendering rendering = Rendering.SHADING;
 	float fieldOfView = DEFAULT_FIELD_OF_VIEW;
+	/** The projection: perspective (false) or orthographic (true), and the pixels per unit of the perspective. */
+	boolean orthographic = false;
+	int perspectivePPU;
+	JCheckBoxMenuItem orthographicItem;
 
 	/** The clock of each animation, in seconds: the flight of the helicopter, the swing of the close-up. */
 	float helicopterTime = 0, closeUpTime = 0;
@@ -377,6 +384,7 @@ public class GearboxShowcase {
 
 		// 4. The contexts
 		pContext = createPerspectiveContext();
+		perspectivePPU = pContext.getPPU();
 		rContext = createRenderContext();
 
 		// 5. The RenderEngine
@@ -557,12 +565,63 @@ public class GearboxShowcase {
 		return fieldOfView;
 	}
 
-	/** Places the view plane for the field of view, for the width of the image (see StarshipInterior.applyFieldOfView()). */
+	/**
+	 * Places the view plane for the field of view, for the width of the image (see StarshipInterior.applyFieldOfView()).
+	 * In the orthographic projection, sets the scale of the image instead (see setOrthographic()).
+	 */
 	private void applyFieldOfView() {
 		int pixels = guiView != null ? guiView.getViewWidth() : pContext.getPixelWidth();
+		if (orthographic) {
+			int ppu = Math.max(1, Math.round(pixels / orthographicWidth()));
+			if (ppu != pContext.getPPU()) pContext.setPPU(ppu);
+			return;
+		}
 		float viewWidth = (float) pixels / pContext.getPPU();
 		float distance = viewDistance(viewWidth, fieldOfView);
 		if (distance != pContext.getPerspective().getDist()) pContext.getPerspective().setDist(distance);
+	}
+
+	/**
+	 * Switches between the perspective projection and the orthographic projection of a CAD software, for all the
+	 * cameras (PerspectiveContext.setPerspectiveType(): the RenderEngine follows at its next image).
+	 *
+	 * In the orthographic projection, all the rays of the view are parallel: the edges that are parallel in the gearbox
+	 * stay parallel in the image, and a length has the same size near and far. What the image shows no longer depends
+	 * on the distance of the camera, only on the width of its window: the scale of the drawing, in pixels per meter
+	 * (PerspectiveContext.setPPU()). To switch without a jump, and to keep the wheel and the flight of the helicopter
+	 * coming closer and going farther, that width is the one the perspective sees at the distance of the point looked
+	 * at, for the current field of view (see orthographicWidth()): what is at that distance keeps its size, what is
+	 * nearer gets smaller, what is farther larger, and the vanishing lines straighten up.
+	 *
+	 * The engine draws an orthographic view with parallel rays everywhere: the highlights and the reflections of the
+	 * metals too; no haze (the floor no longer fades into the backdrop), and a backdrop of the single color of the line
+	 * of sight.
+	 */
+	public void setOrthographic(boolean orthographic) {
+		if (orthographic == this.orthographic) return;
+		this.orthographic = orthographic;
+		if (orthographic) {
+			pContext.setPerspectiveType(PerspectiveType.ORTHOGRAPHIC);
+		} else {
+			pContext.setPerspectiveType(PerspectiveType.FRUSTUM);
+			pContext.setPPU(perspectivePPU); // Back to the small window of the perspective, on its near plane
+		}
+		applyFieldOfView();
+		lapTimes.reset();
+		if (orthographicItem != null) orthographicItem.setSelected(orthographic);
+	}
+
+	public boolean isOrthographic() {
+		return orthographic;
+	}
+
+	/**
+	 * The width of the window of the orthographic projection: the width that the perspective sees, with the current
+	 * field of view, at the distance of the point the camera looks at.
+	 */
+	float orthographicWidth() {
+		float distance = camera.getEye().minus(target()).length();
+		return 2 * distance * (float) Math.tan(Math.toRadians(fieldOfView) / 2);
 	}
 
 	// ****************************************************************************************************************
@@ -708,8 +767,8 @@ public class GearboxShowcase {
 				: actualSpeed < speed - 0.05f
 						? String.format(Locale.ROOT, "%.1f / %.2f turns per minute (%.0f asked: slowed to the image rate)", actualSpeed, actualSpeed / Gearbox.ratio(), speed)
 						: String.format(Locale.ROOT, "%.0f / %.2f turns per minute", speed, speed / Gearbox.ratio());
-		String title = String.format(Locale.ROOT, "%s - %s, %.0f° - %s - %d ms per image (%.1f per second)", TITLE, cameraMode.label, fieldOfView,
-				gears, millis, 1e9 / Math.max(lastRenderNanos, 1));
+		String title = String.format(Locale.ROOT, "%s - %s, %s%.0f° - %s - %d ms per image (%.1f per second)", TITLE, cameraMode.label,
+				orthographic ? "orthographic, " : "", fieldOfView, gears, millis, 1e9 / Math.max(lastRenderNanos, 1));
 		if (cameraMode == CameraMode.HELICOPTER && lapCount > 0) {
 			title += String.format(Locale.ROOT, " - lap %d: %.1f ms on average", lapCount, lastLapAverage);
 		}
@@ -727,6 +786,14 @@ public class GearboxShowcase {
 		addCameraItem(menu, group, CameraMode.HELICOPTER, KeyEvent.VK_H);
 		addCameraItem(menu, group, CameraMode.ORBIT, KeyEvent.VK_O);
 		addCameraItem(menu, group, CameraMode.CLOSE_UP, KeyEvent.VK_C);
+		menu.addSeparator();
+		orthographicItem = new JCheckBoxMenuItem("Orthographic projection", orthographic);
+		orthographicItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_P, 0));
+		orthographicItem.addActionListener(e -> {
+			setOrthographic(orthographicItem.isSelected());
+			if (!animating) render();
+		});
+		menu.add(orthographicItem);
 		menu.addSeparator();
 		addMenuItem(menu, "Reset camera", KeyStroke.getKeyStroke(KeyEvent.VK_R, 0), this::resetCamera);
 		menu.addSeparator();
@@ -1004,6 +1071,18 @@ public class GearboxShowcase {
 		orbitAzimuth = (float) Math.toDegrees(Math.atan2(fromCenter.getY(), fromCenter.getX()));
 		orbitElevation = clamp((float) Math.toDegrees(Math.asin(fromCenter.getZ() / fromCenter.length())), MIN_ELEVATION, MAX_ELEVATION);
 		setCameraMode(CameraMode.ORBIT);
+	}
+
+	/** The point the camera looks at, in the current mode. */
+	Vector4 target() {
+		switch (cameraMode) {
+		case HELICOPTER:
+			return helicopterTarget();
+		case CLOSE_UP:
+			return closeUpTarget();
+		default:
+			return Gearbox.center();
+		}
 	}
 
 	/** Places the Camera according to the current mode. Only the Camera moves around the gearbox. */

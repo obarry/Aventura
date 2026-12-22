@@ -31,12 +31,14 @@ import static org.junit.Assert.assertTrue;
 
 import java.awt.Color;
 import java.awt.image.BufferedImage;
+import java.util.Arrays;
 
 import org.junit.BeforeClass;
 import org.junit.Test;
 
 import com.aventura.context.RenderContext.RenderingType;
 import com.aventura.model.light.DirectionalLight;
+import com.aventura.model.perspective.PerspectiveType;
 import com.aventura.model.texture.Texture;
 import com.aventura.model.world.Element;
 import com.aventura.model.world.GeometryStatistics;
@@ -257,6 +259,39 @@ public class TestGearboxShowcase {
 		assertFalse(demo.getRenderContext().isRenderingLines());
 		assertEquals(null, demo.getRenderContext().getEdgeColor());
 		assertEquals("the floor back", elements, demo.getWorld().getElements().size());
+	}
+
+	@Test
+	public void testOrthographic_andBack() {
+		System.out.println("***** Test GearboxShowcase : the orthographic projection, and back to the perspective *****");
+		demo.setGears(0, 0);
+		demo.showOrbit(-60, 30, 3.4f);
+		demo.renderImage();
+		int[] perspective = pixels(view.getImageView());
+		demo.setOrthographic(true);
+		try {
+			demo.renderImage();
+			assertEquals(PerspectiveType.ORTHOGRAPHIC, demo.pContext.getPerspectiveType());
+			// The window: the width the perspective sees at the distance of the center, 2 x 3.4 x tan(22.5°) = 2.82 m
+			float width = 2 * 3.4f * (float) Math.tan(Math.toRadians(GearboxShowcase.DEFAULT_FIELD_OF_VIEW) / 2);
+			assertEquals(width, demo.pContext.getPerspective().getWidth(), width * 0.02f);
+			assertTrue("an image is drawn", meanBrightness(view.getImageView()) > 30);
+			assertFalse("not the perspective image", Arrays.equals(perspective, pixels(view.getImageView())));
+			// The wheel comes closer: a smaller window, a larger gearbox
+			demo.showOrbit(-60, 30, 1.7f);
+			demo.renderImage();
+			assertEquals(width / 2, demo.pContext.getPerspective().getWidth(), width * 0.02f);
+		} finally {
+			demo.setOrthographic(false);
+		}
+		demo.showOrbit(-60, 30, 3.4f);
+		demo.renderImage();
+		assertEquals(PerspectiveType.FRUSTUM, demo.pContext.getPerspectiveType());
+		assertTrue("back to the same perspective image", Arrays.equals(perspective, pixels(view.getImageView())));
+	}
+
+	private static int[] pixels(BufferedImage image) {
+		return image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
 	}
 
 	@Test
