@@ -1,6 +1,11 @@
-# Aventura
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.png">
+    <img src="docs/brand/logo-light.png" alt="Aventura 3D" width="480">
+  </picture>
+</h1>
 
-**A lightweight software 3D rendering engine, 100% pure Java: no GPU, no native code, no third-party library.**
+**Aventura 3D is a lightweight software 3D rendering engine, 100% pure Java: no GPU, no native code, no third-party library.**
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Java 21+](https://img.shields.io/badge/Java-21%2B-orange.svg)
