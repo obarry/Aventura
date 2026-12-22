@@ -64,6 +64,8 @@ public class ShadingConsumer implements FragmentConsumer {
 	private final ZBuffer zBuffer;
 	private final GUIView view;
 	private final boolean shadowsEnabled;
+	// The direction towards the eye when it is the same for every point (an orthographic projection), else null
+	private final Vector3 parallelViewer;
 
 	// Reused across every pixel this consumer processes -- see its own class Javadoc, same
 	// lifecycle pattern as Fragment.
@@ -74,12 +76,25 @@ public class ShadingConsumer implements FragmentConsumer {
 	private final LightSample sample = new LightSample();
 
 	public ShadingConsumer(Material material, Lighting lighting, Camera camera, ZBuffer zBuffer, GUIView view, boolean shadowsEnabled) {
+		this(material, lighting, camera, zBuffer, view, shadowsEnabled, null);
+	}
+
+	/**
+	 * @param parallelViewer the unit direction from the scene towards the eye when it is the same for every point, as in
+	 *                       an orthographic projection, where all the rays of the view are parallel (the eye is at an
+	 *                       infinite distance); null for a perspective projection, where it goes from each point to
+	 *                       the eye of the camera. Only read: it may be shared between consumers and threads.
+	 * @since Dec 2026
+	 */
+	public ShadingConsumer(Material material, Lighting lighting, Camera camera, ZBuffer zBuffer, GUIView view, boolean shadowsEnabled,
+			Vector3 parallelViewer) {
 		this.material = material;
 		this.lighting = lighting;
 		this.camera = camera;
 		this.zBuffer = zBuffer;
 		this.view = view;
 		this.shadowsEnabled = shadowsEnabled;
+		this.parallelViewer = parallelViewer;
 	}
 
 	@Override
@@ -90,15 +105,21 @@ public class ShadingConsumer implements FragmentConsumer {
 
 		// What does not depend on the light is computed once for the pixel, not once per light
 		// (performance audit A2): the base color of the material (a texture lookup for a TexturedMaterial),
-		// the unit normal, and the viewer direction (only needed by the specular term).
+		// the unit normal, and the viewer direction (only needed by the specular term and the reflection): towards the
+		// eye of the camera, or the same for every point in an orthographic projection (see the constructor).
 		Color baseColor = material.baseColorAt(fragment);
 		Vector3 normal = fragment.getNormal().normalize();
 		boolean specular = lighting.hasSpecular() && material.specularExponent() > 0;
 		boolean reflection = material.hasReflection();
-		Vector4 eye = camera.getEye();
-		Vector3 viewerDirection = specular || reflection
-				? new Vector3(eye.getX() - position.getX(), eye.getY() - position.getY(), eye.getZ() - position.getZ()).normalize()
-				: null;
+		Vector3 viewerDirection = null;
+		if (specular || reflection) {
+			if (parallelViewer != null) {
+				viewerDirection = parallelViewer;
+			} else {
+				Vector4 eye = camera.getEye();
+				viewerDirection = new Vector3(eye.getX() - position.getX(), eye.getY() - position.getY(), eye.getZ() - position.getZ()).normalize();
+			}
+		}
 
 		// Ambient term: D.T.A — independent of any light or shadow.
 		lighting.accumulateAmbient(position, baseColor, accumulator);

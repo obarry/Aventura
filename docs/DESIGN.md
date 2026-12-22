@@ -1412,6 +1412,20 @@ any change around the engine (camera, elements, lights), it is taken into accoun
 main ZBuffer. Splitting it into a `Perspective` and a `Viewport` is
 planned (see the roadmap).
 
+**Switching the projection while the application runs** (December 2026). `setPerspectiveType(type)` replaces the
+`Perspective` by one of the other type, with the same bounds; the `RenderEngine` reads the `Perspective` of its
+context at each frame (`ViewProjection`, built from the camera and the context), so the next `render()` draws the
+other projection, as a CAD software switches a view between perspective and orthographic. The same window does not
+show the same thing in both: a frustum widens from the eye and its window, on the near plane, is small, while an
+orthographic projection shows the size of its window at every distance. So the window is usually resized at the same
+time, to keep the subject at the same size on the screen: `setPPU(ppu)` sets the pixels per unit and resizes the
+window for the current number of pixels (pixels / ppu). Under an orthographic projection, it is the zoom, the scale of
+the drawing: moving the camera closer changes nothing to the size of what it sees. The highlights and the reflections
+of an orthographic view are computed with parallel rays (the direction towards the eye is the same for every point,
+opposite to the line of sight), as if the eye were infinitely far away; the haze, the fogs and the visible lights are
+not drawn, and the background gradient takes the color of the line of sight (see §6). Tested by
+`TestOrthographicView`; used by `GearboxShowcase` (Camera menu).
+
 ---
 
 ## 10. Extension points

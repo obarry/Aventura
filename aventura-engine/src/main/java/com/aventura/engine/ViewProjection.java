@@ -27,6 +27,7 @@ package com.aventura.engine;
 
 import com.aventura.math.vector.Matrix4;
 import com.aventura.math.vector.Vector4;
+import com.aventura.context.PerspectiveContext;
 import com.aventura.model.camera.Camera;
 import com.aventura.model.perspective.Perspective;
 import com.aventura.tools.tracing.Tracer;
@@ -66,6 +67,10 @@ import com.aventura.tools.tracing.Tracer;
  * to silently ignore any perspective change (e.g. a zoom) made after the
  * RenderEngine was created.
  *
+ * When built from a (Camera, PerspectiveContext) pair, as the RenderEngine does, refresh() goes one step further and
+ * re-reads the Perspective itself from the context: PerspectiveContext.setPerspectiveType() replaces it by one of the
+ * other type, to switch a view between a perspective and an orthographic projection while the application runs.
+ *
  * @author Olivier BARRY
  * @since 2026 (extracted from ModelViewProjection)
  *
@@ -75,6 +80,7 @@ public class ViewProjection {
 	// Live sources, when built from a Camera and a Perspective (null otherwise): re-read on refresh()
 	private final Camera camera;
 	private final Perspective perspective;
+	private final PerspectiveContext perspectiveContext;
 
 	private Matrix4 view;
 	private Matrix4 projection;
@@ -87,6 +93,7 @@ public class ViewProjection {
 		if (Tracer.function) Tracer.traceFunction(this.getClass(), "ViewProjection(view, projection)");
 		this.camera = null;
 		this.perspective = null;
+		this.perspectiveContext = null;
 		this.view = view;
 		this.projection = projection;
 		this.vp = projection.times(view);
@@ -101,6 +108,23 @@ public class ViewProjection {
 		if (Tracer.function) Tracer.traceFunction(this.getClass(), "ViewProjection(camera, perspective)");
 		this.camera = camera;
 		this.perspective = perspective;
+		this.perspectiveContext = null;
+		refresh();
+		if (Tracer.info) Tracer.traceInfo(this.getClass(), "VP matrix:\n" + vp);
+	}
+
+	/**
+	 * Live link to the camera and to the perspective of a PerspectiveContext: refresh() re-reads camera.getMatrix(),
+	 * the Perspective of the context and its projection, so camera moves, perspective changes and a change of the type
+	 * of projection (PerspectiveContext.setPerspectiveType()) are taken into account.
+	 *
+	 * @since Dec 2026
+	 */
+	public ViewProjection(Camera camera, PerspectiveContext perspectiveContext) {
+		if (Tracer.function) Tracer.traceFunction(this.getClass(), "ViewProjection(camera, perspectiveContext)");
+		this.camera = camera;
+		this.perspective = null;
+		this.perspectiveContext = perspectiveContext;
 		refresh();
 		if (Tracer.info) Tracer.traceInfo(this.getClass(), "VP matrix:\n" + vp);
 	}
@@ -114,6 +138,7 @@ public class ViewProjection {
 	public void refresh() {
 		if (camera != null) this.view = camera.getMatrix();
 		if (perspective != null) this.projection = perspective.getProjection();
+		if (perspectiveContext != null) this.projection = perspectiveContext.getPerspective().getProjection();
 		this.vp = projection.times(view);
 	}
 

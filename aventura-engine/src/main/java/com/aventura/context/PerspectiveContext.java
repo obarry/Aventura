@@ -341,6 +341,45 @@ public class PerspectiveContext {
 	}
 	
 	/**
+	 * Changes the type of the projection, e.g. to switch a view between a perspective and an orthographic projection
+	 * while the application runs (as a CAD software does). The Perspective is replaced by one of the other type, with
+	 * the same bounds: the same window, at the same distance, the same depth. The RenderEngine takes the change into
+	 * account at its next frame (it reads the Perspective of this context at each frame, see ViewProjection).
+	 *
+	 * The same window does not show the same thing in both projections: a frustum widens from the eye, its window (on
+	 * the near plane) is small; an orthographic projection shows the size of its window at every distance. So the
+	 * window is usually resized after the change, to keep the subject at the same size on the screen: setPPU() for a
+	 * window that follows the number of pixels (ResizeMode.KEEP_SCALE), Perspective.setWidth() and setHeight()
+	 * otherwise.
+	 *
+	 * @param type the new type of the projection, not null; nothing changes if it is the current one
+	 * @since Dec 2026
+	 */
+	public void setPerspectiveType(PerspectiveType type) {
+		checkType(type);
+		if (type == perspective.getType()) return;
+		Perspective p = perspective;
+		createPerspective(type, p.getLeft(), p.getRight(), p.getBottom(), p.getTop(), p.getNear(), p.getFar());
+	}
+
+	/**
+	 * Changes the number of pixels per unit, the scale of the image, and resizes the window of the Perspective for the
+	 * current number of pixels: (pixels / ppu) wide and high, centered on the line of sight. In an orthographic
+	 * projection, it is the zoom: the window is what the image shows at every distance, e.g. 400 pixels per meter show
+	 * 2.5 meters across an image 1000 pixels wide. In a frustum, the window is on the near plane: a change of the PPU
+	 * changes the field of view (with the same distance of the near plane).
+	 *
+	 * @param ppu the new number of pixels per unit, at least 1
+	 * @since Dec 2026
+	 */
+	public void setPPU(int ppu) {
+		if (ppu < 1) throw new IllegalArgumentException("PerspectiveContext: the pixels per unit must be at least 1, got " + ppu);
+		this.ppu = ppu;
+		perspective.setWidth((float) pixelWidth / ppu);
+		perspective.setHeight((float) pixelHeight / ppu);
+	}
+
+	/**
 	 * @return the type of the Perspective (FRUSTUM or ORTHOGRAPHIC)
 	 */
 	public PerspectiveType getPerspectiveType() {
@@ -352,7 +391,7 @@ public class PerspectiveContext {
 	}
 	
 	/**
-	 * @return the Pixel Per Unit ratio used at construction (see class Javadoc)
+	 * @return the Pixel Per Unit ratio, set at construction or by setPPU() (see class Javadoc)
 	 */
 	public int getPPU() {
 		return ppu;

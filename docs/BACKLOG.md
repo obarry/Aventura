@@ -25,6 +25,12 @@ and the raster target (pixel size), linked by a pixels-per-unit ratio.
   and the `Projection` classes, which use `(left, right, bottom, top, near, far)`.
 - ZBuffer clear value: always `far`, whereas the stored depth is `w` (eye distance) for a frustum and
   NDC z in [0, 1] for an orthographic projection. It should come from the perspective type.
+- **Done (December 2026): switching the projection while the application runs.** The type of projection was fixed
+  for the life of the `RenderEngine` (its `ViewProjection` kept the `Perspective` of the construction).
+  `PerspectiveContext.setPerspectiveType()` replaces the `Perspective` by one of the other type with the same bounds,
+  and `setPPU()` sets the scale (the zoom of an orthographic view); the `ViewProjection` of the engine re-reads the
+  `Perspective` of the context at each frame. The highlights and reflections of an orthographic view use parallel
+  rays (`ShadingConsumer`). Tested by `TestOrthographicView`; asked for by the orthographic view of `GearboxShowcase`.
 
 Target: a `Perspective` (lens) and a `Viewport` (pixels), `PerspectiveContext` kept as a thin
 compatibility façade.
@@ -390,7 +396,9 @@ tested examples (`AtmosphereCookbook`, `GroundMist`). See
 - The halos of the point and spot lights could be attenuated by
   the haze, according to the distance of the light: a far lamp would be dimmer in the fog.
 - The haze is not drawn in `LINE` rendering (no Z-buffer) nor under an orthographic perspective; the overlay lines
-  and the landmarks are never faded.
+  and the landmarks are never faded. Under an orthographic perspective it could be: the distance of a pixel is then
+  its depth along the line of sight, read from the Z-buffer (NDC z mapped back between near and far). Seen with the
+  orthographic view of `GearboxShowcase` (December 2026), where the floor no longer fades into the backdrop.
 - The pass reads the Z-buffer through `ZBuffer.get()` for each pixel; a direct access to the rows of the map
   (like `getBackPixels()` for the colors) would make it faster if it ever shows in a profile.
 - `GUIView.getBackPixels()` is only implemented by `ImageView` (so `SwingView`): other views are skipped.

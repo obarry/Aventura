@@ -130,6 +130,9 @@ public class RenderEngine {
 	// - ElementTransform: mutating per-Element pipeline (clip-space position + world normal), owned by each
 	//   GeometryStage, used in the triangle-processing loop
 	private ViewProjection viewProjection;
+	// The direction towards the eye of an orthographic projection, the same for every point; null for a frustum (see
+	// parallelViewer())
+	private Vector3 parallelViewer = null;
 
 	// Main pass rasterization pipeline (the former Rasterizer façade has been removed; ShadowingLight
 	// builds its own TriangleRasterizer/ZBuffer for shadow maps).
@@ -197,9 +200,10 @@ public class RenderEngine {
 		// Create the pure View*Projection projector (for debug vectors) and the per-Element
 		// mutation pipeline (for the main render loop), shared between the two (ElementTransform
 		// reuses viewProjection's matrix rather than recomputing it). viewProjection keeps a live
-		// link to the Camera and the Perspective: render() refreshes it every frame, so camera moves
-		// AND perspective changes (e.g. zoom via getPerspective().setWidth()) are taken into account.
-		this.viewProjection = new ViewProjection(camera, perspectiveCtx.getPerspective());
+		// link to the Camera and the PerspectiveContext: render() refreshes it every frame, so camera moves,
+		// perspective changes (e.g. zoom via getPerspective().setWidth()) AND a change of the type of
+		// projection (PerspectiveContext.setPerspectiveType()) are taken into account.
+		this.viewProjection = new ViewProjection(camera, perspectiveCtx);
 		this.mainStage = new GeometryStage(new ElementTransform(viewProjection), drawList);
 
 		// Built once, here, rather than reallocated every frame (see initFrameZBuffer()) --
@@ -282,6 +286,7 @@ public class RenderEngine {
 		// camera move otherwise. Cheap (one matrix multiplication); done once per frame, shared by
 		// by the ElementTransforms of the GeometryStages and by screenLineRenderer (debug vectors).
 		viewProjection.refresh();
+		parallelViewer = parallelViewer();
 
 		// Colors of the lights that are the same at every point: computed once for the frame (Light.prepareFrame())
 		if (lighting != null) lighting.prepareFrame();
@@ -976,6 +981,21 @@ public class RenderEngine {
 	}
 
 	/**
+	 * The direction from the scene towards the eye, for the specular highlights and the reflections, when it is the same
+	 * for every point: in an orthographic projection, all the rays of the view are parallel to the line of sight, as if
+	 * the eye were infinitely far away. Read from the camera at each frame.
+	 *
+	 * @return the unit vector opposite to the line of sight of the camera, or null for a frustum, where the direction
+	 *         goes from each point to the eye
+	 * @since Dec 2026
+	 */
+	private Vector3 parallelViewer() {
+		if (perspectiveContext.getPerspectiveType() != PerspectiveType.ORTHOGRAPHIC) return null;
+		Vector4 forward = camera.getForward();
+		return new Vector3(-forward.getX(), -forward.getY(), -forward.getZ()).normalize();
+	}
+
+	/**
 	 * Rasterization stage: executes the commands of the DrawList, in the order the geometry stage added them, then
 	 * empties it. The faces go through the TriangleRasterizer and a FragmentConsumer (with lighting or not), the
 	 * edges and normal vectors through the ScreenLineRenderer.
@@ -1119,7 +1139,7 @@ public class RenderEngine {
 		if (!clipped && rasterizer.coversNoRow(t.getV1(), t.getV2(), t.getV3())) return;
 
 		FragmentConsumer consumer = command.kind == DrawList.Kind.FILL_SHADED
-				? new ShadingConsumer(command.material, lighting, camera, mainZBuffer, guiView, command.shadows)
+				? new ShadingConsumer(command.material, lighting, camera, mainZBuffer, guiView, command.shadows, parallelViewer)
 				: new UnlitConsumer(command.material, mainZBuffer, guiView);
 
 		// For an unlit face, the 3 normals are null: no normal or world position interpolation (see TriangleRasterizer)
