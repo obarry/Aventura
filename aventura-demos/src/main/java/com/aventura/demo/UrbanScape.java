@@ -614,6 +614,7 @@ public class UrbanScape {
 
 		// Create the frame of the application
 		frame = new JFrame(TITLE);
+		frame.setIconImages(DemoIcon.images());
 
 		// Create the view to be displayed
 		view = new SwingView(context, frame);

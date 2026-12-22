@@ -1597,7 +1597,8 @@ flowchart LR
   `ViewProjection.refresh()` once per frame. A result kept from one frame to the next must be checked against
   its inputs at each frame, as the shadow map kept by `setStaticShadowCasters()` is (§7), never kept on trust.
 - **Textures of the demos are resources** of `aventura-demos`, read from the classpath (`DemoTextures`): a demo runs
-  from any directory, and from a jar.
+  from any directory, and from a jar. The icon of their windows is one too (`DemoIcon`): a new demo calls
+  `frame.setIconImages(DemoIcon.images())` (drawing, colors and rules: [BRAND.md](BRAND.md)).
 - **Tests must run headless**: Surefire sets `-Djava.awt.headless=true`.
 
 ---

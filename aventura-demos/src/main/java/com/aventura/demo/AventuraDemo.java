@@ -73,6 +73,7 @@ public class AventuraDemo {
 
 		// Create the frame of the application 
 		JFrame frame = new JFrame("AventuraDemo");
+		frame.setIconImages(DemoIcon.images());
 		// Set the size of the frame
 		frame.setSize(context.getPixelWidth(), context.getPixelHeight());
 		

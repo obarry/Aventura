@@ -594,7 +594,7 @@ The file holds the World, with its atmosphere and, next to it, the scene since f
 
 ## Demos
 
-All demos live in `com.aventura.demo` (`TempleRuins`, `StarshipInterior` and `GearboxShowcase`, made of several classes, in their own packages `com.aventura.demo.temple`, `com.aventura.demo.ship` and `com.aventura.demo.gearbox`). The classes shared by the demos are in `com.aventura.demo` too: `StatisticsWindow`, `FrameTimeStatistics`, `LightBudget`, `Noise`, `FlightPath`, `DemoTextures`.
+All demos live in `com.aventura.demo` (`TempleRuins`, `StarshipInterior` and `GearboxShowcase`, made of several classes, in their own packages `com.aventura.demo.temple`, `com.aventura.demo.ship` and `com.aventura.demo.gearbox`). The classes shared by the demos are in `com.aventura.demo` too: `StatisticsWindow`, `FrameTimeStatistics`, `LightBudget`, `Noise`, `FlightPath`, `DemoTextures`, `DemoIcon` (the icon of the windows).
 
 | Demo | What it shows | Interaction |
 | --- | --- | --- |
@@ -696,14 +696,14 @@ Aventura/
 ├── aventura-demos/                the demos (depends on the engine)
 │   ├── src/main/java/com/aventura/demo/      demo applications (temple/: TempleRuins, ship/: StarshipInterior,
 │   │                                         gearbox/: GearboxShowcase)
-│   ├── src/main/resources/texture/           the textures of the demos
+│   ├── src/main/resources/texture/           the textures of the demos (icon/: the icon of their windows)
 │   └── src/test/java/com/aventura/           tests of the demos, cookbook examples (cookbook/),
 │                                             visual test programs (test/), SceneViewer, PerfBench,
 │                                             DocumentationImages (demo/)
 ├── aventura-io/                   reading and writing 3D model files (depends on the engine and on Gson)
 │   ├── src/main/java/com/aventura/io/    the readers and writers (json/: the .av3d format)
 │   └── src/test/java/com/aventura/io/    JUnit tests
-└── docs/                          documentation; images/: its images; LightsAndShadowsDesign.pptx
+└── docs/                          documentation; images/: its images; brand/: the logo and the icon; LightsAndShadowsDesign.pptx
 ```
 
 ## Current scope and limitations
@@ -719,7 +719,7 @@ Aventura/
 
 ## License
 
-Aventura is released under the [MIT License](LICENSE.md). The license covers the source code; the sample images in `aventura-demos/src/main/resources/texture` are provided to run the demos and come from various sources. The font `aventura-demos/src/main/resources/font/BlackOpsOne-Regular.ttf` (Black Ops One, copyright The Black-Ops Project Authors) is under the [SIL Open Font License](aventura-demos/src/main/resources/font/OFL.txt).
+Aventura is released under the [MIT License](LICENSE.md). The license covers the source code; the sample images in `aventura-demos/src/main/resources/texture` are provided to run the demos and come from various sources. The font `aventura-demos/src/main/resources/font/BlackOpsOne-Regular.ttf` (Black Ops One, copyright The Black-Ops Project Authors) is under the [SIL Open Font License](aventura-demos/src/main/resources/font/OFL.txt). The name "Aventura 3D", the logo and the icon are not covered by the MIT License: see the [brand guidelines](docs/BRAND.md#use-of-the-name-and-the-logo) for what you may do with them.
 
 ## Author
 

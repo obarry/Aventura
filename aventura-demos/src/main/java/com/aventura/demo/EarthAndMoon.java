@@ -64,6 +64,7 @@ public class EarthAndMoon {
 
 		// Create the frame of the application 
 		JFrame frame = new JFrame("Earth and Moon");
+		frame.setIconImages(DemoIcon.images());
 		// Set the size of the frame
 		frame.setSize(1500,880);
 		

@@ -60,6 +60,7 @@ import javax.swing.WindowConstants;
 import com.aventura.context.PerspectiveContext;
 import com.aventura.context.RenderContext;
 import com.aventura.context.RenderContext.RenderingType;
+import com.aventura.demo.DemoIcon;
 import com.aventura.demo.FrameTimeStatistics;
 import com.aventura.demo.LightBudget;
 import com.aventura.demo.StatisticsWindow;
@@ -445,6 +446,7 @@ public class StarshipInterior {
 
 	public GUIView createView(PerspectiveContext context) {
 		frame = new JFrame(TITLE);
+		frame.setIconImages(DemoIcon.images());
 		frame.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
 		frame.addWindowListener(new WindowAdapter() {
 			@Override
