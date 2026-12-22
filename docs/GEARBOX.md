@@ -62,6 +62,7 @@ What the demo shows of the API, beyond the other demos:
 | A texture drawn with Java2D: text on a computed texture | The name plate (`GearboxTextures.createNamePlate()`) |
 | Textures laid around an axis (polar coordinates) | The cage of the bearings (`Tube.withPolarEnds()`) |
 | Hidden lines: the `MONOCHROME` rendering type | Rendering menu, `gearbox_hidden_lines.jpg` |
+| An orthographic projection switched while the demo runs: `PerspectiveContext.setPerspectiveType()`, its scale set by `setPPU()` | Camera menu (key P), `GearboxShowcase.setOrthographic()`, `gearbox_orthographic.jpg` |
 | A haze as a studio background: the floor fades into the color of the World | `GearboxShowcase.createWorld()` |
 
 ---
@@ -424,6 +425,30 @@ Two details of the model had to change for the edges:
 - **The ribs are sunk 5 mm into the walls**: their face against the wall was in its plane, and the edges of that face
   flickered over the wall, drawn and hidden by turns, as two coplanar faces do in the depth buffer.
 
+### An orthographic projection, as in a CAD software
+
+A CAD software shows a part in perspective or in an orthographic projection, where all the rays of the view are
+parallel: the edges that are parallel in the part stay parallel in the image, and a length has the same size near and
+far, as on a drawing. The Camera menu switches between them (key P), for all the cameras: `setOrthographic()` changes
+the type of the projection of the `PerspectiveContext` (`setPerspectiveType()`), and the engine follows at its next
+image.
+
+What an orthographic view shows does not depend on the distance of the camera, only on the width of its window: the
+scale of the drawing, in pixels per meter (`setPPU()`). Coming closer changes nothing. So that the gearbox keeps its size
+when the projection changes, and so that the wheel and the flight of the helicopter still come closer and go farther, the
+window is the width that the perspective sees at the distance of the point looked at, with the current field of view
+(`orthographicWidth()`, recomputed at each image): what is at that distance keeps its size, what is nearer gets
+smaller, what is farther larger, and the vanishing lines straighten up. The highlights and the
+reflections of the metals are computed with parallel rays too. The haze is not drawn in an orthographic view: the floor
+no longer fades into the backdrop.
+
+<p align="center">
+  <img src="images/gearbox.jpg" alt="Gearbox: perspective" width="400">
+  <img src="images/gearbox_orthographic.jpg" alt="Gearbox: orthographic projection" width="400"><br/>
+  <em>The same view in perspective (left) and in an orthographic projection (right): the shafts, the walls and the
+  bearings stay parallel.</em>
+</p>
+
 ### An exploded view made of three Translations
 
 `Gearbox.setExplosion()` lifts each shaft line out of the casing by a fraction of its own offset, the intermediate one
@@ -442,6 +467,7 @@ then copied pixel by pixel into a `Texture`, its alpha mixing a dark ink over th
 | Control | Action |
 |---|---|
 | `H`, `O`, `C` | Helicopter, orbit, close-up (Camera menu) |
+| `P` | Orthographic projection or perspective, for all the cameras (§6) |
 | Drag, wheel, arrow keys | Turn around the gearbox, come closer: the orbit takes the controls from where the camera is |
 | `R` | Reset the camera |
 | `+` / `-` | Field of view (presets in the Camera menu: 45 degrees by default, 28 for the close-up) |
@@ -453,7 +479,7 @@ then copied pixel by pixel into a `Texture`, its alpha mixing a dark ink over th
 | Effects menu | Textures, mipmapping, specular highlights, reflections of the metals, Fresnel term, shadows, soft shadows, rim light, backdrop (gradient), haze |
 | `I` | Statistics, with the rendering times of the last lap of the helicopter |
 
-The title of the window shows the camera, the field of view, the speeds of the input and output shafts (the real ones,
+The title of the window shows the camera, the projection when it is orthographic, the field of view, the speeds of the input and output shafts (the real ones,
 and the speed asked if they are slowed down against the stroboscopic effect), and the rendering time. The animation is a chain of images on the Swing thread, each moved by the time elapsed since the
 previous one (see TempleRuins): it stops by itself when nothing moves (orbit, gears stopped).
 
@@ -503,6 +529,8 @@ the `features` branch, with the `castShadows` switch of the rim light (§11), th
 | Bump mapping | The sand of the casting, the marks of the tools in relief (backlog §2) | Engine |
 | Depth of field | The close-up, sharp on the mesh, the rest blurred (backlog §5c) | Engine |
 | Curves for the camera | The helicopter and the close-up written with the curves of backlog §12 | Engine |
+| The standard views of a CAD software | Front, top, side and isometric, in the orthographic projection (§6): the camera along the axes of the gearbox, or along the diagonal of the isometric view (35.26 degrees above the floor, at 45 degrees of the axes) | Small |
+| The haze in an orthographic view | So that the floor fades into the backdrop there too: the distance of a pixel read from the depth (backlog §5b) | Engine, small |
 
 ---
 

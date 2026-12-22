@@ -118,6 +118,7 @@ import com.aventura.test.TestMetalsAndEdges;
  *     gearbox_bearing.jpg     GearboxShowcase, a bearing of the output shaft: rings, cage, ends of the rollers
  *     gearbox_hidden_lines.jpg  GearboxShowcase, as the demo starts, as a technical drawing (hidden lines, sharp edges)
  *     gearbox_cad.jpg         GearboxShowcase, as the demo starts, shaded with the edges of a CAD software
+ *     gearbox_orthographic.jpg  GearboxShowcase, as the demo starts, in the orthographic projection
  *
  * Run it headless, from the project root or from the aventura-demos folder (the textures are read from the
  * classpath, see DemoTextures):
@@ -248,6 +249,10 @@ public class DocumentationImages {
 		}, 0.4f, 0, Rendering.SHADING, 1000));
 		images.put("gearbox_hidden_lines.jpg", () -> gearbox(demo -> demo.showHelicopterAt(0), 0, 0, Rendering.DRAWING, 1000));
 		images.put("gearbox_cad.jpg", () -> gearbox(demo -> demo.showHelicopterAt(0), 0, 0, Rendering.CAD, 1000));
+		images.put("gearbox_orthographic.jpg", () -> gearbox(demo -> {
+			demo.setOrthographic(true);
+			demo.showHelicopterAt(0);
+		}, 0, 0, Rendering.SHADING, 1000));
 		for (Map.Entry<String, Supplier<DemoScene>> scene : scenes().entrySet()) {
 			images.put(scene.getKey(), () -> scene.getValue().get().render());
 		}
@@ -560,7 +565,7 @@ public class DocumentationImages {
 	/**
 	 * An image of the GearboxShowcase demo: the gears turned to the given angle of the input shaft and taken apart by the
 	 * given fraction, the camera placed by the given action, in the given rendering of its Rendering menu. The field of
-	 * view, the gears and the rendering are put back afterwards.
+	 * view, the projection, the gears and the rendering are put back afterwards.
 	 */
 	static synchronized BufferedImage gearbox(Consumer<GearboxShowcase> camera, float inputAngle, float explosion, Rendering rendering, int width) {
 		if (gearboxDemo == null) {
@@ -575,6 +580,7 @@ public class DocumentationImages {
 		gearboxDemo.renderImage();
 		BufferedImage image = view.getImageView();
 		gearboxDemo.setRendering(Rendering.SHADING);
+		gearboxDemo.setOrthographic(false);
 		gearboxDemo.setFieldOfView(GearboxShowcase.DEFAULT_FIELD_OF_VIEW);
 		gearboxDemo.setGears(0, 0);
 		return image;
