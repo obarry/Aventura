@@ -666,6 +666,7 @@ public class FractalLandscape {
 	public GUIView createView(PerspectiveContext context) {
 
 		frame = new JFrame("Fractal Landscape");
+		frame.setIconImages(DemoIcon.images());
 		frame.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
 
 		// Menus

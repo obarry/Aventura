@@ -45,9 +45,10 @@ engine first, then the I/O module, then the demos (which use the I/O module in t
   - `src/test/java/com/aventura/` unit tests mirroring the main packages (`src/test/resources`: a texture)
 - `aventura-demos/` depends on the engine
   - `src/main/java/com/aventura/demo/` demo applications (`temple/`: the `TempleRuins` demo, `ship/`: the
-    `StarshipInterior` demo, `gearbox/`: the `GearboxShowcase` demo), and what the demos share: `DemoTextures`,
+    `StarshipInterior` demo, `gearbox/`: the `GearboxShowcase` demo), and what the demos share: `DemoTextures`, `DemoIcon`,
     `StatisticsWindow`, `FrameTimeStatistics`, `LightBudget`, `Noise`, `FlightPath`
   - `src/main/resources/texture/` the textures, read from the classpath (`DemoTextures.url("name.jpg")`)
+  - `src/main/resources/icon/` the icon of the windows (`DemoIcon`), rendered from the SVG files of `docs/brand`
   - `src/test/java/com/aventura/` `demo/` tests of the demos, `SceneViewer`, `PerfBench`,
     `DocumentationImages`; `test/` ~80 visual test programs with a `main()`; `cookbook/` the Geometry and
     Atmosphere Cookbook examples and their tests
@@ -62,6 +63,7 @@ engine first, then the I/O module, then the demos (which use the I/O module in t
   - `STARSHIP_INTERIOR.md` the making of the `StarshipInterior` demo, on the same model (update it when the demo
     changes)
   - `GEARBOX.md` the making of the `GearboxShowcase` demo, on the same model (update it when the demo changes)
+  - `BRAND.md` the brand guidelines: icon, colors, typefaces, use of the name and the logo (images in `docs/brand`)
   - `GEOMETRY_COOKBOOK.md`, `ATMOSPHERE_COOKBOOK.md`, `PERFORMANCE_AUDIT.md`, `JAVADOC_AUDIT.md`
     (the two audits with a French version `*.fr.md`, kept in step)
 

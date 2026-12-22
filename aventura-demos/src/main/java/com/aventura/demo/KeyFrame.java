@@ -42,6 +42,7 @@ public class KeyFrame extends JFrame implements KeyListener {
 	public KeyFrame(MovingCamera camera, String string) {
 		// TODO Auto-generated constructor stub
 		super(string);
+		setIconImages(DemoIcon.images());
 		this.camera = camera;
 	    addKeyListener(this);
 	}

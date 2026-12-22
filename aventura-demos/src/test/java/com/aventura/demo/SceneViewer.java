@@ -401,6 +401,7 @@ public class SceneViewer {
 	/** Creates and shows the window, then renders the first scene. Must be called on the EDT. */
 	public void show() {
 		frame = new JFrame(TITLE);
+		frame.setIconImages(DemoIcon.images());
 		frame.setJMenuBar(createMenus());
 
 		panel = new JPanel() {
