@@ -533,6 +533,12 @@ the file format, the architecture and the step-by-step plan are in [MODEL_FILE_I
   shots, saved and opened again by the `SceneViewer`. Phase 4, OBJ: done (December 2026), `ObjModelReader` and
   `ObjModelWriter` (`.obj` + `.mtl`), registered in `ModelFormats`, opened by the `SceneViewer` (MODEL_FILE_IO.md §3). STL: done (December 2026), `StlModelReader` and
   `StlModelWriter` (binary and ASCII). Next: phase 2 (the shapes as their parameters), then glTF 2.0; MODEL_FILE_IO.md §3 and §11.
+- **Mesh decimation (study, December 2026).** A model with a million triangles (the subdivided monkey) takes 1.3 to
+  1.5 s per image, and 97% of its triangles cover no pixel; a vertex clustering prototype brings it to 0.2 s with 16%
+  of the triangles, with no visible difference. [MESH_DECIMATION.md](MESH_DECIMATION.md) compares the algorithms
+  (vertex clustering, then edge collapse with quadrics for the textured models), the places where the feature can live
+  (a pure operation on `Element`, an option of loading, an offline tool, a level of detail node in the engine: the
+  engine learns nothing about decimation but the last) and the steps. Next: the operation and the command line.
 - **Textures computed texel by texel in a model file: done (December 2026).** A model file
   refers to its textures by the path of their image, so a texture computed by the program (the foliage of
   `TempleRuins`, the studio of the metals, the paint of `GearboxShowcase`) cannot be saved, and the `World` that uses
