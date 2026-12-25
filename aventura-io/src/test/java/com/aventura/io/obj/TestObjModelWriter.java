@@ -44,6 +44,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import com.aventura.io.UpAxis;
 import com.aventura.io.ModelDocument;
 import com.aventura.io.ModelIOException;
 import com.aventura.io.SaveOptions;
@@ -90,7 +91,7 @@ public class TestObjModelWriter {
 		return Files.readString(file, StandardCharsets.UTF_8);
 	}
 
-	private Path save(World world, String name, ObjUpAxis up) throws IOException {
+	private Path save(World world, String name, UpAxis up) throws IOException {
 		Path file = folder().resolve(name);
 		new ObjModelWriter(up).write(world, file, new SaveOptions());
 		return file;
@@ -109,7 +110,7 @@ public class TestObjModelWriter {
 	public void testTheTextOfAFile() throws IOException {
 		World world = new World("w");
 		world.addElement(triangle("plate", 1, 2, 3));
-		String obj = text(save(world, "plate.obj", ObjUpAxis.Y_UP));
+		String obj = text(save(world, "plate.obj", UpAxis.Y_UP));
 		// Y up in the file: the engine's (x, y, z) is written (x, z, -y)
 		assertTrue(obj, obj.contains("mtllib plate.mtl\n"));
 		assertTrue(obj, obj.contains("o plate\n"));
@@ -124,7 +125,7 @@ public class TestObjModelWriter {
 	public void testZUpWritesTheCoordinatesAsTheyAre() throws IOException {
 		World world = new World("w");
 		world.addElement(triangle("plate", 1, 2, 3));
-		String obj = text(save(world, "plate.obj", ObjUpAxis.Z_UP));
+		String obj = text(save(world, "plate.obj", UpAxis.Z_UP));
 		assertTrue(obj, obj.contains("v 1 2 3\nv 2 2 3\nv 1 3 3\n"));
 		assertTrue(obj, obj.contains("vn 0 0 1\n"));
 	}
@@ -150,7 +151,7 @@ public class TestObjModelWriter {
 		e.setSpecularExp(20);
 		e.setEmissionColor(new Color(0, 255, 0));
 		world.addElement(e);
-		Path file = save(world, "plate.obj", ObjUpAxis.Y_UP);
+		Path file = save(world, "plate.obj", UpAxis.Y_UP);
 		String mtl = text(folder().resolve("plate.mtl"));
 		assertTrue(mtl, mtl.contains("newmtl color_b0b0b0\n"));
 		assertTrue(mtl, mtl.contains("Kd " + 176 / 255f + " " + 176 / 255f + " " + 176 / 255f + "\n"));
@@ -176,7 +177,7 @@ public class TestObjModelWriter {
 		child.addElement(grandChild);
 		parent.addElement(special);
 		world.addElement(parent);
-		Path file = save(world, "tree.obj", ObjUpAxis.Y_UP);
+		Path file = save(world, "tree.obj", UpAxis.Y_UP);
 		String obj = text(file);
 		// The parent has no triangle: it is not an object. The child inherits the red of the parent
 		assertFalse(obj, obj.contains("o parent"));
@@ -203,7 +204,7 @@ public class TestObjModelWriter {
 		e.addTriangle(red2);
 		e.calculateNormals();
 		world.addElement(e);
-		String obj = text(save(world, "two.obj", ObjUpAxis.Y_UP));
+		String obj = text(save(world, "two.obj", UpAxis.Y_UP));
 		assertEquals("one usemtl per color, not per triangle", 2, obj.split("usemtl", -1).length - 1);
 	}
 
@@ -217,7 +218,7 @@ public class TestObjModelWriter {
 		child.setTransformation(new Transformation(new Scaling(2)));
 		parent.addElement(child);
 		world.addElement(parent);
-		String obj = text(save(world, "t.obj", ObjUpAxis.Z_UP));
+		String obj = text(save(world, "t.obj", UpAxis.Z_UP));
 		// The scaling, then the translation of the parent: (0, 0, 0), (2, 0, 0), (0, 2, 0) become x + 10
 		assertTrue(obj, obj.contains("v 10 0 0\nv 12 0 0\nv 10 2 0\n"));
 	}
@@ -234,7 +235,7 @@ public class TestObjModelWriter {
 		// A quarter turn around x: the normal +z of the engine becomes -y
 		e.setTransformation(new Transformation(new Rotation((float) (Math.PI / 2), new Vector3(1, 0, 0))));
 		world.addElement(e);
-		String obj = text(save(world, "r.obj", ObjUpAxis.Z_UP));
+		String obj = text(save(world, "r.obj", UpAxis.Z_UP));
 		String normal = obj.lines().filter(l -> l.startsWith("vn ")).findFirst().orElseThrow();
 		String[] n = normal.split(" ");
 		assertEquals(0, Float.parseFloat(n[1]), 1e-6);
@@ -247,7 +248,7 @@ public class TestObjModelWriter {
 		World world = new World("w");
 		world.addElement(triangle("first", 0, 0, 0));
 		world.addElement(triangle("second", 5, 0, 0));
-		String obj = text(save(world, "two.obj", ObjUpAxis.Z_UP));
+		String obj = text(save(world, "two.obj", UpAxis.Z_UP));
 		assertTrue(obj, obj.contains("f 1//1 2//1 3//1\n"));
 		assertTrue(obj, obj.contains("f 4//2 5//2 6//2\n"));
 	}
@@ -258,7 +259,7 @@ public class TestObjModelWriter {
 		Element e = triangle("mirrored", 0, 0, 0);
 		e.setTransformation(new Transformation(new Scaling(-1, 1, 1)));
 		world.addElement(e);
-		String obj = text(save(world, "m.obj", ObjUpAxis.Z_UP));
+		String obj = text(save(world, "m.obj", UpAxis.Z_UP));
 		// The vertices (0,0,0), (1,0,0), (0,1,0) are at x = 0, -1, 0: written as 1, 3, 2 so that the face goes on facing +z
 		assertTrue(obj, obj.contains("f 1//1 2//1 3//1\n"));
 		assertTrue(obj, obj.contains("v 0 0 0\nv 0 1 0\nv -1 0 0\n"));
@@ -296,7 +297,7 @@ public class TestObjModelWriter {
 		Element e = triangle("wall", 0, 0, 0);
 		e.getTriangle(0).setTexture(turned, new Vector4(0, 0, 0, 1), new Vector4(1, 0, 0, 1), new Vector4(0, 1, 0, 1));
 		world.addElement(e);
-		save(world, "turned.obj", ObjUpAxis.Y_UP);
+		save(world, "turned.obj", UpAxis.Y_UP);
 		String mtl = text(folder().resolve("turned.mtl"));
 		assertTrue(mtl, mtl.contains("map_Kd turned.maps/wall.png\n"));
 		BufferedImage written = ImageIO.read(folder().resolve("turned.maps/wall.png").toFile());
@@ -366,7 +367,7 @@ public class TestObjModelWriter {
 	public void testAnExistingModelIsReplaced() throws IOException {
 		World world = new World("w");
 		world.addElement(triangle("plate", 0, 0, 0));
-		Path file = save(world, "plate.obj", ObjUpAxis.Y_UP);
+		Path file = save(world, "plate.obj", UpAxis.Y_UP);
 		Files.writeString(file, "old");
 		writer.write(world, file, new SaveOptions());
 		assertTrue(text(file).startsWith("# Aventura 3D"));

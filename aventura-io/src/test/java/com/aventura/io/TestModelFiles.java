@@ -65,8 +65,8 @@ public class TestModelFiles {
 		assertSame(ModelFormats.AVENTURA_3D, ModelFormats.forFile(Path.of("a.av3d.gz")));
 		assertTrue(ModelFormats.extensions().containsAll(List.of(".av3d", ".av3d.gz")));
 		try {
-			ModelFormats.forFile(Path.of("model.stl"));
-			fail("no STL format");
+			ModelFormats.forFile(Path.of("model.ply"));
+			fail("no PLY format");
 		} catch (ModelIOException expected) {
 			assertTrue(expected.getMessage(), expected.getMessage().contains(".av3d"));
 		}

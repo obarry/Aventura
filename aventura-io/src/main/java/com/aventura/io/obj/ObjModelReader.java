@@ -47,8 +47,10 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.zip.GZIPInputStream;
 
+import com.aventura.io.UpAxis;
 import com.aventura.io.ModelDocument;
 import com.aventura.io.ModelIOException;
+import com.aventura.io.MeshTopology;
 import com.aventura.io.ModelReader;
 import com.aventura.math.vector.Vector3;
 import com.aventura.math.vector.Vector4;
@@ -103,20 +105,20 @@ import com.aventura.model.world.triangle.Triangle;
  */
 public class ObjModelReader implements ModelReader {
 
-	private final ObjUpAxis upAxis;
+	private final UpAxis upAxis;
 
 	/**
 	 * A reader for the files whose up direction is Y, the usual convention.
 	 */
 	public ObjModelReader() {
-		this(ObjUpAxis.Y_UP);
+		this(UpAxis.Y_UP);
 	}
 
 	/**
 	 * @param upAxis the up direction of the files this reader reads
 	 * @throws NullPointerException if it is null
 	 */
-	public ObjModelReader(ObjUpAxis upAxis) {
+	public ObjModelReader(UpAxis upAxis) {
 		this.upAxis = Objects.requireNonNull(upAxis, "The up axis cannot be null");
 	}
 
@@ -159,6 +161,10 @@ public class ObjModelReader implements ModelReader {
 	private record Corner(Vertex vertex, int position, int uv, boolean normal, boolean flatNormal) {
 	}
 
+	/** The three numbers of a normal, as the bits of the floats: two normals are the same if their numbers are */
+	private record NormalKey(int x, int y, int z) {
+	}
+
 	/** A growable array of ints */
 	private static final class IntList {
 		private int[] data = new int[96];
@@ -188,6 +194,10 @@ public class ObjModelReader implements ModelReader {
 		private final Map<String, Integer> ignored = new TreeMap<>();
 
 		private final FloatList positions = new FloatList(), normals = new FloatList(), uvs = new FloatList();
+		// For each normal of the file, the first normal that has the same numbers: some exporters (3ds Max) write one
+		// normal for each corner of each face, many of them equal, which would otherwise make a Vertex per corner
+		private final IntList sameNormal = new IntList();
+		private final Map<NormalKey, Integer> firstNormal = new HashMap<>();
 		private final Map<Integer, Color> vertexColors = new HashMap<>();
 		private final Map<String, ObjMaterial> materials = new HashMap<>();
 		private final Map<Path, Texture> textures = new HashMap<>();
@@ -277,6 +287,7 @@ public class ObjModelReader implements ModelReader {
 				break;
 			case "vn":
 				numbers(t, 3, normals);
+				registerNormal();
 				break;
 			case "vt":
 				texCoord(t);
@@ -329,6 +340,16 @@ public class ObjModelReader implements ModelReader {
 				float r = clamp(parse(t[4])), g = clamp(parse(t[5])), b = clamp(parse(t[6]));
 				vertexColors.put(positions.size() / 3 - 1, new Color(r, g, b));
 			}
+		}
+
+		/** Remembers which earlier normal, if any, the normal that has just been read is the same as */
+		private void registerNormal() {
+			int i = normals.size() / 3 - 1;
+			// +0f: -0 and 0 are the same number
+			NormalKey key = new NormalKey(Float.floatToIntBits(normals.get(3 * i) + 0f),
+					Float.floatToIntBits(normals.get(3 * i + 1) + 0f), Float.floatToIntBits(normals.get(3 * i + 2) + 0f));
+			Integer first = firstNormal.putIfAbsent(key, i);
+			sameNormal.add(first == null ? i : first);
 		}
 
 		private void texCoord(String[] t) throws ModelIOException {
@@ -439,7 +460,7 @@ public class ObjModelReader implements ModelReader {
 			if (vertex.isEmpty()) throw fail("'" + token + "' is not a face vertex (v, v/vt, v//vn or v/vt/vn)");
 			pi[i] = index(vertex, positions.size() / 3, "vertex");
 			ti[i] = texture != null && !texture.isEmpty() ? index(texture, uvs.size() / 2, "texture coordinate") : -1;
-			ni[i] = normal != null && !normal.isEmpty() ? index(normal, normals.size() / 3, "normal") : -1;
+			ni[i] = normal != null && !normal.isEmpty() ? sameNormal.get(index(normal, normals.size() / 3, "normal")) : -1;
 			// A normal of zero length says nothing
 			if (ni[i] >= 0 && normals.get(3 * ni[i]) == 0 && normals.get(3 * ni[i] + 1) == 0 && normals.get(3 * ni[i] + 2) == 0) ni[i] = -1;
 		}
@@ -514,45 +535,7 @@ public class ObjModelReader implements ModelReader {
 			IntList corners = cornerPositions;
 			cornerPositions = new IntList();
 			if (element == null || corners.size() == 0) return;
-			Element e = element;
-			if (!isClosedSurface(corners) || !(volume(e) > 0)) return;
-			e.setClosing(true);
-			for (Triangle t : e.getTriangles()) {
-				t.setRectoVerso(false);
-			}
-			nbClosed++;
-		}
-
-		/** True if every edge of the triangles (positions of their corners) is used by two of them, in opposite directions */
-		private boolean isClosedSurface(IntList corners) {
-			int n = corners.size();
-			long[] edges = new long[n];
-			for (int i = 0; i < n; i += 3) {
-				for (int k = 0; k < 3; k++) {
-					long a = corners.get(i + k), b = corners.get(i + (k + 1) % 3);
-					if (a == b) return false;
-					// The edge, then its direction in the lowest bit: the two sides of an edge are then neighbors once sorted
-					edges[i + k] = (Math.min(a, b) << 33) | (Math.max(a, b) << 1) | (a < b ? 0 : 1);
-				}
-			}
-			Arrays.parallelSort(edges);
-			for (int i = 0; i < n; i += 2) {
-				if (i + 1 >= n || (edges[i] & 1) != 0 || edges[i + 1] != (edges[i] | 1)) return false;
-				if (i + 2 < n && (edges[i + 2] >> 1) == (edges[i] >> 1)) return false; // an edge of three or four triangles
-			}
-			return true;
-		}
-
-		/** The volume inside the triangles of an Element: positive if their counter-clockwise side is the outside */
-		private double volume(Element e) {
-			double volume = 0;
-			for (Triangle t : e.getTriangles()) {
-				Vector4 a = t.getV1().getPos(), b = t.getV2().getPos(), c = t.getV3().getPos();
-				volume += a.getX() * (b.getY() * c.getZ() - b.getZ() * c.getY())
-						- a.getY() * (b.getX() * c.getZ() - b.getZ() * c.getX())
-						+ a.getZ() * (b.getX() * c.getY() - b.getY() * c.getX());
-			}
-			return volume / 6;
+			if (MeshTopology.closeIfWatertight(element, corners.data, corners.size)) nbClosed++;
 		}
 
 		/** The words of a line, separated by blanks (faster than a regular expression for the millions of lines of a big model) */

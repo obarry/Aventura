@@ -36,11 +36,13 @@ import com.aventura.io.json.JsonModelReader;
 import com.aventura.io.json.JsonModelWriter;
 import com.aventura.io.obj.ObjModelReader;
 import com.aventura.io.obj.ObjModelWriter;
+import com.aventura.io.stl.StlModelReader;
+import com.aventura.io.stl.StlModelWriter;
 
 /**
  * The registry of the model file formats: which reader and which writer for a file, chosen by the extension of its
- * name. The Aventura format ({@code .av3d}, {@code .av3d.gz}) and the Wavefront OBJ format ({@code .obj}) are registered
- * from the start; glTF will be registered the same way (docs/MODEL_FILE_IO.md, phase 4), and an application can
+ * name. The Aventura format ({@code .av3d}, {@code .av3d.gz}), the Wavefront OBJ format ({@code .obj}) and the STL
+ * format ({@code .stl}) are registered from the start; glTF will be registered the same way (docs/MODEL_FILE_IO.md, phase 4), and an application can
  * register its own.
  * <pre>
  * ModelFormat format = ModelFormats.forFile(Path.of("temple.av3d"));   // the Aventura format
@@ -86,7 +88,11 @@ public final class ModelFormats {
 	public static final ModelFormat OBJ = new ModelFormat("Wavefront OBJ", List.of(".obj"), ObjModelReader::new,
 			ObjModelWriter::new);
 
-	private static final List<ModelFormat> FORMATS = new CopyOnWriteArrayList<>(List.of(AVENTURA_3D, OBJ));
+	/** The STL format, binary or ASCII: the triangles of a model, as 3D printing exchanges them (one file, no color) */
+	public static final ModelFormat STL = new ModelFormat("STL", List.of(".stl"), StlModelReader::new,
+			StlModelWriter::new);
+
+	private static final List<ModelFormat> FORMATS = new CopyOnWriteArrayList<>(List.of(AVENTURA_3D, OBJ, STL));
 
 	/** Static methods only: no instance */
 	private ModelFormats() {

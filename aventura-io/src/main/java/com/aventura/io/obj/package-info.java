@@ -8,6 +8,6 @@
  * {@link com.aventura.io.ModelFormats}: {@code ModelFiles.load(Path.of("chair.obj"))} reads it.
  * <p>
  * The up direction is the one thing the format does not say: Y for most programs, Z for the engine. See
- * {@link com.aventura.io.obj.ObjUpAxis}.
+ * {@link com.aventura.io.UpAxis}.
  */
 package com.aventura.io.obj;

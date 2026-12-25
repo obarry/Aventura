@@ -40,6 +40,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
+import com.aventura.io.UpAxis;
 import com.aventura.io.ModelIOException;
 import com.aventura.math.transform.Transformation;
 import com.aventura.math.vector.Vector4;
@@ -59,7 +60,7 @@ import com.aventura.model.world.triangle.Triangle;
  */
 final class ObjExporter {
 
-	private final ObjUpAxis up;
+	private final UpAxis up;
 	private final World world;
 	private final Path folder;
 	private final String base;
@@ -86,7 +87,7 @@ final class ObjExporter {
 	 *                          {@code base.maps/}
 	 * @param writeComputedMaps true to write the textures that have no image file as PNG images
 	 */
-	ObjExporter(ObjUpAxis up, World world, Path folder, String base, boolean writeComputedMaps) {
+	ObjExporter(UpAxis up, World world, Path folder, String base, boolean writeComputedMaps) {
 		this.up = up;
 		this.world = world;
 		this.folder = folder.toAbsolutePath().normalize();
@@ -107,7 +108,7 @@ final class ObjExporter {
 	}
 
 	void build(String generator) throws ModelIOException {
-		obj.append("# ").append(generator).append(" - Wavefront OBJ, ").append(up == ObjUpAxis.Y_UP ? "Y up" : "Z up")
+		obj.append("# ").append(generator).append(" - Wavefront OBJ, ").append(up == UpAxis.Y_UP ? "Y up" : "Z up")
 				.append('\n');
 		obj.append("mtllib ").append(base).append(ObjFormat.MATERIAL_EXTENSION).append('\n');
 		mtl.append("# ").append(generator).append(" - materials of ").append(base).append(ObjFormat.EXTENSION).append('\n');

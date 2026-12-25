@@ -23,24 +23,28 @@
  * SOFTWARE.
  * ------------------------------------------------------------------------------
  */
-package com.aventura.io.obj;
+package com.aventura.io;
 
 /**
- * Which axis of an OBJ file points up. The format does not say: most programs (Blender's export default, Maya,
- * 3ds Max with its default settings, the models found on the web) put the up direction on Y, a few (CAD programs,
- * Blender with an option) on Z. The engine has Z up, so a file with Y up is rotated by a quarter turn around X when
- * it is read, and back when it is written: a rotation, never a mirror, so the faces keep their winding.
+ * Which axis of a model file points up. Formats without a declared orientation (OBJ, STL...) do not say: the
+ * convention depends on the program that wrote the file. Most programs for pictures and games (Blender's OBJ export,
+ * Maya, 3ds Max with its default settings, the models found on the web) put the up direction on Y; the CAD programs and
+ * the 3D printing slicers (so the STL files), and Blender itself, on Z. The engine has Z up, so a file with Y up is
+ * rotated by a quarter turn around X when it is read, and back when it is written: a rotation, never a mirror, so the
+ * faces keep their winding.
  *
  * <pre>
- *   Y_UP  (x, y, z) of the file  =  (x, -z, y) in the engine        (the default)
+ *   Y_UP  (x, y, z) of the file  =  (x, -z, y) in the engine
  *   Z_UP  the axes are the engine's own, nothing changes
  * </pre>
  *
+ * The readers and writers of each format have the usual one as their default: Y for OBJ, Z for STL.
+ *
  * @since 3.7
  */
-public enum ObjUpAxis {
+public enum UpAxis {
 
-	/** The up direction of the file is Y, its depth axis Z (the usual convention) */
+	/** The up direction of the file is Y, its depth axis Z */
 	Y_UP,
 
 	/** The up direction of the file is Z, as in the engine */
@@ -51,7 +55,7 @@ public enum ObjUpAxis {
 	 *
 	 * @return its x, y and z
 	 */
-	float[] toAventura(float x, float y, float z) {
+	public float[] toAventura(float x, float y, float z) {
 		return this == Y_UP ? new float[] { x, -z, y } : new float[] { x, y, z };
 	}
 
@@ -60,7 +64,7 @@ public enum ObjUpAxis {
 	 *
 	 * @return its x, y and z
 	 */
-	float[] fromAventura(float x, float y, float z) {
+	public float[] fromAventura(float x, float y, float z) {
 		return this == Y_UP ? new float[] { x, z, -y } : new float[] { x, y, z };
 	}
 }

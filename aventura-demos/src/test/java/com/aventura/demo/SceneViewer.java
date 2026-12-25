@@ -1,8 +1,12 @@
 package com.aventura.demo;
 
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.GraphicsEnvironment;
+import java.awt.event.ActionEvent;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -26,8 +30,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
+import javax.swing.AbstractAction;
 import javax.swing.ButtonGroup;
 import javax.swing.JCheckBoxMenuItem;
+import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JMenu;
@@ -38,10 +44,14 @@ import javax.swing.JPanel;
 import javax.swing.JRadioButtonMenuItem;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import javax.swing.WindowConstants;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
 import com.aventura.context.RenderContext.RenderingType;
+import com.aventura.demo.ViewerCameras.Controls;
+import com.aventura.demo.ViewerCameras.FlyPose;
+import com.aventura.demo.ViewerCameras.Mode;
 import com.aventura.context.RenderContext;
 import com.aventura.context.PerspectiveContext;
 import com.aventura.engine.RenderEngine;
@@ -116,8 +126,10 @@ import com.aventura.view.SwingView;
  *   Atmosphere fades the colors with the distance to the camera, towards the color of the air (haze) and in the fogs of the World (the volumes where the air is thick), for the scenes whose World has an Atmosphere; Haze and Fog switch each of these
  *   two branches (Atmosphere.setHaze(), setFog()) when the scene has one. View menu: back to the scene's camera (Ctrl+R), save the image shown (Ctrl+S), and the Statistics of the scene (key I): the size of its geometry
  *   (Elements, triangles, vertices, textures) and the time of each phase of the last image (StatisticsWindow, shared by the demos).
+ * - The window can be resized: the image follows its size (the view is resized once the user pauses, and the scene
+ *   shows more or less of its surroundings, as in the other demos: PerspectiveContext.ResizeMode.KEEP_SCALE).
  * - File menu: open a model file (Ctrl+O), save the scene shown as a model file (Ctrl+Shift+S), in the Aventura format
- *   (.av3d, or .av3d.gz compressed), through the aventura-io module (ModelFiles); Open reads Wavefront OBJ files (.obj) too. A model opened is added to the Scene
+ *   (.av3d, or .av3d.gz compressed), through the aventura-io module (ModelFiles); Open reads Wavefront OBJ (.obj) and STL (.stl) files too. A model opened is added to the Scene
  *   menu, under the name of its file. The file holds the World (its geometry, colors and maps, and since format 1.1 its
  *   atmosphere) and, since format 1.1, the scene as it is shown (docs/MODEL_FILE_IO.md): its lighting (with the soft
  *   shadows as the Rendering menu had them), and its default shot, the camera where the mouse left it, with its lens
@@ -377,6 +389,40 @@ public class SceneViewer {
 	// Written by the rendering thread, read by the EDT (paint, save, pitch limit)
 	private volatile SwingView view;
 	private volatile double sceneElevation = 0;
+	// The size the image must have: the size of the panel, once the user has stopped resizing the window (see
+	// installResizeControl()), or the size of the scene just loaded. Written by the EDT and by the rendering thread.
+	private volatile int imageWidth = 0, imageHeight = 0;
+	private static final int RESIZE_DELAY_MS = 100;
+	// True once the window has taken the size of the first scene: the next scenes keep the size and the place the user
+	// gave to the window (on whichever screen)
+	private volatile boolean windowSized = false;
+
+	// ***** Camera modes: orbit (the state above), fly and helicopter tour *****
+	// The Swing thread only records what the user asks for (a mode, controls, a pause); the rendering thread, which owns
+	// the camera, applies it at the next image (placeCamera()).
+	/** The mode of the camera: written by the rendering thread, read by the EDT to tell what a drag or a key does */
+	private volatile Mode cameraMode = Mode.ORBIT;
+	private final AtomicReference<Mode> modeRequest = new AtomicReference<>();
+	private final AtomicReference<Controls> controls = new AtomicReference<>(Controls.NONE);
+	private final AtomicBoolean pauseRequest = new AtomicBoolean(false);
+	/** The distance of a step of the fly camera (a notch of the wheel, a press of an arrow key), in the units of the scene */
+	private volatile float flyStep = 1;
+	/** Seconds the helicopter tour takes to go once around, and the longest time of an image taken into account */
+	static final float TOUR_LAP_SECONDS = 30f;
+	static final float TOUR_MAX_STEP_SECONDS = 0.25f;
+	/** The tour is drawn at most this often (milliseconds between two images): a fast scene does not use the whole processor */
+	static final long TOUR_MIN_FRAME_MS = 16;
+	/** Angle of a press of an arrow key that turns the orbit camera, in radians */
+	static final float KEY_ANGLE = (float) Math.toRadians(5);
+	// Owned by the rendering thread
+	private FlyPose fly;
+	private FlightPath tour;
+	private float tourDistance;
+	private boolean tourPaused;
+	private long tourClock;
+	private Vector4 shownPoi; // where the camera of the image shown looks at
+	private final Map<Mode, JRadioButtonMenuItem> cameraItems = new LinkedHashMap<>();
+	private JMenuItem pauseItem;
 
 	// Swing components (EDT)
 	private JFrame frame;
@@ -418,6 +464,8 @@ public class SceneViewer {
 			}
 		};
 		panel.setPreferredSize(new Dimension(800, 450));
+		// Black as in the other demos: behind the image, where it is not as large as the window yet while it is being resized
+		panel.setBackground(Color.BLACK);
 		MouseAdapter mouse = new MouseAdapter() {
 			@Override
 			public void mousePressed(MouseEvent e) {
@@ -428,16 +476,28 @@ public class SceneViewer {
 			@Override
 			public void mouseDragged(MouseEvent e) {
 				// Displacement since the previous event (not since the click), as in FractalLandscape
-				float yaw = -FractalLandscape.dragAngle(e.getX() - lastX, panel.getWidth(), YAW_PER_WIDTH);
-				float pitch = FractalLandscape.dragAngle(e.getY() - lastY, panel.getHeight(), PITCH_PER_HEIGHT);
+				float horizontal = FractalLandscape.dragAngle(e.getX() - lastX, panel.getWidth(), YAW_PER_WIDTH);
+				float vertical = FractalLandscape.dragAngle(e.getY() - lastY, panel.getHeight(), PITCH_PER_HEIGHT);
 				lastX = e.getX();
 				lastY = e.getY();
+				if (cameraMode != Mode.ORBIT) {
+					// "Look around", like the head of the pilot: dragging to the right turns the line of sight to the
+					// right (the yaw decreases), dragging up looks up (the screen Y axis points down)
+					flyControls(Controls.turn(-horizontal, -vertical));
+					return;
+				}
+				float yaw = -horizontal;
+				float pitch = vertical;
 				double elevation0 = sceneElevation;
 				update(s -> s.withCamera(s.yaw + yaw, clampPitch(s.pitch + pitch, elevation0), s.zoomNotches));
 			}
 
 			@Override
 			public void mouseWheelMoved(MouseWheelEvent e) {
+				if (cameraMode != Mode.ORBIT) {
+					flyControls(Controls.move(-e.getWheelRotation(), 0, 0)); // turned toward the user: backward
+					return;
+				}
 				update(s -> s.withCamera(s.yaw, s.pitch, s.zoomNotches + e.getWheelRotation()));
 			}
 		};
@@ -445,6 +505,8 @@ public class SceneViewer {
 		panel.addMouseMotionListener(mouse);
 		panel.addMouseWheelListener(mouse);
 
+		installResizeControl();
+		installKeys();
 		frame.getContentPane().add(panel);
 		frame.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
 		frame.addWindowListener(new WindowAdapter() {
@@ -459,6 +521,32 @@ public class SceneViewer {
 
 		syncMenus();
 		requestRender();
+	}
+
+	/**
+	 * The image follows the size of the window (as in the other demos): when the panel is resized, and once the user has
+	 * paused for RESIZE_DELAY_MS (a rendering for each pixel of a drag of the window border would only pile up
+	 * requests), the size wanted for the image becomes the one of the panel and a rendering is requested. The
+	 * rendering thread, which owns the view, resizes it before drawing (renderLatest()); the engine adapts its
+	 * perspective to the new size of the view (PerspectiveContext.ResizeMode.KEEP_SCALE, set when the scene is loaded:
+	 * a larger window shows more of the scene with the same size of objects, as in the other demos).
+	 */
+	private void installResizeControl() {
+		Timer timer = new Timer(RESIZE_DELAY_MS, e -> {
+			int width = panel.getWidth(), height = panel.getHeight();
+			if (width < 1 || height < 1) return; // a minimized window
+			if (width == imageWidth && height == imageHeight) return; // the first event, or the size the scene has just given
+			imageWidth = width;
+			imageHeight = height;
+			requestRender();
+		});
+		timer.setRepeats(false);
+		panel.addComponentListener(new ComponentAdapter() {
+			@Override
+			public void componentResized(ComponentEvent e) {
+				timer.restart();
+			}
+		});
 	}
 
 	private JMenuBar createMenus() {
@@ -525,10 +613,37 @@ public class SceneViewer {
 		renderingMenu.add(fogItem);
 		bar.add(renderingMenu);
 
+		JMenu cameraMenu = new JMenu("Camera");
+		ButtonGroup cameraGroup = new ButtonGroup();
+		int[] cameraKeys = { KeyEvent.VK_O, KeyEvent.VK_F, KeyEvent.VK_H };
+		for (Mode mode : Mode.values()) {
+			JRadioButtonMenuItem item = new JRadioButtonMenuItem(mode.label, mode == Mode.ORBIT);
+			item.setAccelerator(KeyStroke.getKeyStroke(cameraKeys[mode.ordinal()], 0));
+			item.addActionListener(e -> {
+				modeRequest.set(mode);
+				requestRender();
+			});
+			cameraGroup.add(item);
+			cameraItems.put(mode, item);
+			cameraMenu.add(item);
+		}
+		cameraMenu.addSeparator();
+		pauseItem = new JMenuItem("Pause / resume the tour");
+		pauseItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0));
+		pauseItem.addActionListener(e -> {
+			pauseRequest.set(true);
+			requestRender();
+		});
+		cameraMenu.add(pauseItem);
+		bar.add(cameraMenu);
+
 		JMenu viewMenu = new JMenu("View");
 		JMenuItem reset = new JMenuItem("Reset camera");
 		reset.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_R, KeyEvent.CTRL_DOWN_MASK));
-		reset.addActionListener(e -> update(s -> s.withCamera(0, 0, 0)));
+		reset.addActionListener(e -> {
+			modeRequest.set(Mode.ORBIT); // the camera of the scene, as it is at the start
+			update(s -> s.withCamera(0, 0, 0));
+		});
 		JMenuItem save = new JMenuItem("Save image...");
 		save.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S, KeyEvent.CTRL_DOWN_MASK));
 		save.addActionListener(e -> saveImage());
@@ -594,6 +709,7 @@ public class SceneViewer {
 		if (s.atmosphere != null) atmosphereItem.setSelected(s.atmosphere);
 		if (s.haze != null) hazeItem.setSelected(s.haze);
 		if (s.fog != null) fogItem.setSelected(s.fog);
+		cameraItems.get(cameraMode).setSelected(true);
 		hazeItem.setEnabled(sceneHasHaze); // Nothing to switch if the Atmosphere of the scene has no haze, no fog
 		fogItem.setEnabled(sceneHasFog);
 	}
@@ -649,22 +765,168 @@ public class SceneViewer {
 				air.setFog(s.fog);
 			}
 			applySoftShadows(scene.getLighting(), s.softShadows);
-			Vector4 poi = scene.getPoi();
-			// The camera of the scene itself until the mouse moves it: exactly its eye (orbitEye() computes it again
-			// through angles, which may change its last bits), so that a scene saved and opened again is the same
-			Vector4 eye = s.yaw == 0 && s.pitch == 0 && s.zoomNotches == 0 ? scene.getEye()
-					: orbitEye(scene.getEye(), poi, s.yaw, s.pitch, zoomFactor(s.zoomNotches));
-			camera.updateCamera(eye, poi, Vector4.zAxis());
-			shownEye = eye;
+			long frameStart = System.nanoTime();
+			long sincePrevious = frameStart - lastFrameStart; // time since the start of the previous image
+			lastFrameStart = frameStart;
+			placeCamera(s);
+
+			// The size of the image is the one of the window: the view is resized here, by the thread that owns it, and
+			// the engine follows it at the start of the rendering
+			SwingView shown = view;
+			int width = imageWidth, height = imageHeight;
+			if (width >= 1 && height >= 1 && (width != shown.getViewWidth() || height != shown.getViewHeight())) {
+				shown.resize(width, height);
+			}
 
 			long start = System.currentTimeMillis();
 			engine.render(); // the SwingView repaints the panel
 			long duration = System.currentTimeMillis() - start;
-			SwingUtilities.invokeLater(() -> frame.setTitle(TITLE + " - " + name + " - " + duration + " ms per image"));
+			String rate = framesPerSecond(System.nanoTime() - frameStart, sincePrevious);
+			Mode shownMode = cameraMode;
+			String modeLabel = shownMode == Mode.ORBIT ? "" : " - " + shownMode.label + (shownMode == Mode.HELICOPTER && tourPaused ? " (paused)" : "");
+			SwingUtilities.invokeLater(() -> frame.setTitle(TITLE + " - " + name + modeLabel + " - " + duration + " ms per image (" + rate + " per second)"));
+			if (shownMode == Mode.HELICOPTER && !tourPaused) {
+				// The tour goes on by itself: the next image, not before TOUR_MIN_FRAME_MS after the start of this one
+				long wait = TOUR_MIN_FRAME_MS - (System.nanoTime() - frameStart) / 1_000_000;
+				if (wait > 0) Thread.sleep(wait);
+				requestRender();
+			}
 		} catch (RuntimeException e) {
 			e.printStackTrace();
 			SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(frame, e.toString(), "Rendering failed", JOptionPane.ERROR_MESSAGE));
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt(); // the window has been closed
 		}
+	}
+
+	/** Rendering thread: the start of the previous image, in nanoseconds (System.nanoTime()) */
+	private long lastFrameStart = 0;
+	/** Images following each other with less than this between their starts (nanoseconds) are in motion: the tour, a drag */
+	static final long MOTION_MAX_GAP_NANOS = 1_000_000_000L;
+
+	/**
+	 * Images per second, to put in the title: the pace of the images in motion (a drag, the tour), that is the time between
+	 * the starts of two images (more than the time to draw one when the next image waited for the mouse or for the
+	 * limit of the tour); the pace that the rendering could keep up otherwise (when the previous image is long gone).
+	 *
+	 * @param drawNanos     time the image took, in nanoseconds
+	 * @param sincePrevious time since the start of the previous image, in nanoseconds
+	 */
+	static String framesPerSecond(long drawNanos, long sincePrevious) {
+		long period = sincePrevious < MOTION_MAX_GAP_NANOS ? Math.max(drawNanos, sincePrevious) : drawNanos;
+		double fps = 1e9 / Math.max(1, period);
+		return String.format(java.util.Locale.ROOT, "%.1f", fps); // as in the title of the other demos
+	}
+
+	// ***** The camera *****
+
+	/**
+	 * Rendering thread: applies what was asked since the previous image (a camera mode, the controls of the fly camera, a
+	 * pause of the tour) and places the Camera, according to its mode:
+	 * <ul>
+	 * <li>orbit: on its orbit around the point the scene looks at, as the mouse and the wheel put it (the state);</li>
+	 * <li>fly: at its position, looking along its line of sight, which the mouse turns and the keys move along;</li>
+	 * <li>helicopter tour: where the path around the scene is, after the distance travelled at a constant speed.</li>
+	 * </ul>
+	 * Fly and tour start where the camera was, looking the same way, so that the view does not jump. Orbit goes back to
+	 * where it was left. A drag, a wheel notch or a key during the tour takes the controls: the tour stops and the fly
+	 * camera goes on from there.
+	 */
+	private void placeCamera(ViewState s) {
+		Mode request = modeRequest.getAndSet(null);
+		Controls input = controls.getAndSet(Controls.NONE);
+		if (request != null) switchMode(request);
+		if (cameraMode == Mode.HELICOPTER && !input.isNone()) switchMode(Mode.FLY);
+		if (pauseRequest.getAndSet(false) && cameraMode == Mode.HELICOPTER) {
+			tourPaused = !tourPaused;
+			tourClock = System.nanoTime();
+		}
+
+		Vector4 eye, poi;
+		switch (cameraMode) {
+		case FLY:
+			fly = fly.apply(input, flyStep);
+			eye = fly.eye();
+			poi = fly.target();
+			break;
+		case HELICOPTER:
+			long now = System.nanoTime();
+			if (!tourPaused) {
+				float speed = tour.getLength() / TOUR_LAP_SECONDS;
+				tourDistance = ViewerCameras.advance(tourDistance, (now - tourClock) / 1e9f, speed, TOUR_MAX_STEP_SECONDS, tour.getLength());
+			}
+			tourClock = now;
+			eye = tour.eye(tourDistance);
+			poi = tour.target(tourDistance);
+			break;
+		default:
+			poi = scene.getPoi();
+			// The camera of the scene itself until the mouse moves it: exactly its eye (orbitEye() computes it again
+			// through angles, which may change its last bits), so that a scene saved and opened again is the same
+			eye = s.yaw == 0 && s.pitch == 0 && s.zoomNotches == 0 ? scene.getEye()
+					: orbitEye(scene.getEye(), poi, s.yaw, s.pitch, zoomFactor(s.zoomNotches));
+			break;
+		}
+		camera.updateCamera(eye, poi, Vector4.zAxis());
+		shownEye = eye;
+		shownPoi = poi;
+	}
+
+	/** Rendering thread: changes the mode of the camera, starting from where the camera is */
+	private void switchMode(Mode mode) {
+		if (mode == cameraMode) return;
+		switch (mode) {
+		case FLY:
+			Vector4 eye = shownEye != null ? shownEye : scene.getEye();
+			fly = FlyPose.looking(eye, shownPoi != null ? shownPoi : scene.getPoi());
+			break;
+		case HELICOPTER:
+			if (tour == null) tour = ViewerCameras.tourAround(scene.getPoi(), scene.getEye());
+			tourPaused = false;
+			tourClock = System.nanoTime();
+			break;
+		default:
+			break; // orbit: the state of the orbit has not changed since it was left
+		}
+		cameraMode = mode;
+		SwingUtilities.invokeLater(this::syncMenus);
+	}
+
+	/** EDT: records controls of the fly camera (they take the controls from the tour, if it is running) and requests an image */
+	private void flyControls(Controls input) {
+		controls.accumulateAndGet(input, Controls::plus);
+		requestRender();
+	}
+
+	/**
+	 * The arrow keys and Page Up / Page Down. Orbit: up and down zoom, left and right turn around the scene, Page Up and
+	 * Page Down raise and lower the camera. Fly: up and down move forward and backward, left and right to the sides,
+	 * Page Up and Page Down up and down (steps of a twentieth of the distance of the scene).
+	 */
+	private void installKeys() {
+		JComponent root = frame.getRootPane();
+		bindKey(root, KeyEvent.VK_UP, "forward", 1, 0, 0);
+		bindKey(root, KeyEvent.VK_DOWN, "backward", -1, 0, 0);
+		bindKey(root, KeyEvent.VK_RIGHT, "right", 0, 1, 0);
+		bindKey(root, KeyEvent.VK_LEFT, "left", 0, -1, 0);
+		bindKey(root, KeyEvent.VK_PAGE_UP, "up", 0, 0, 1);
+		bindKey(root, KeyEvent.VK_PAGE_DOWN, "down", 0, 0, -1);
+	}
+
+	private void bindKey(JComponent root, int key, String name, float forward, float right, float up) {
+		root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(key, 0), "camera " + name);
+		root.getActionMap().put("camera " + name, new AbstractAction() {
+			@Override
+			public void actionPerformed(ActionEvent e) {
+				if (cameraMode != Mode.ORBIT) {
+					flyControls(Controls.move(forward, right, up));
+					return;
+				}
+				double elevation0 = sceneElevation;
+				update(s -> s.withCamera(s.yaw - right * KEY_ANGLE, clampPitch(s.pitch + up * KEY_ANGLE, elevation0),
+						s.zoomNotches - Math.round(forward)));
+			}
+		});
 	}
 
 	/** True if the lighting has at least one light casting shadows, and every one of them filters its shadow map (PCF_3X3 or more) */
@@ -708,6 +970,27 @@ public class SceneViewer {
 	private void load(String name) {
 		SwingUtilities.invokeLater(() -> frame.setTitle(TITLE + " - loading " + name + "..."));
 		DemoScene newScene = scenes.get(name).get();
+		// The window follows the size of the image of a scene when it is loaded, then the image follows the window
+		newScene.getPerspective().setResizeMode(PerspectiveContext.ResizeMode.KEEP_SCALE);
+		// The first scene gives its size to the window; the next ones take the size the user has given to it
+		if (windowSized && panel.getWidth() >= 1 && panel.getHeight() >= 1) {
+			imageWidth = panel.getWidth();
+			imageHeight = panel.getHeight();
+		} else {
+			imageWidth = newScene.getPerspective().getPixelWidth();
+			imageHeight = newScene.getPerspective().getPixelHeight();
+		}
+		// A new scene starts on its orbit
+		cameraMode = Mode.ORBIT;
+		modeRequest.set(null);
+		controls.set(Controls.NONE);
+		pauseRequest.set(false);
+		fly = null;
+		tour = null;
+		tourDistance = 0;
+		shownEye = null;
+		shownPoi = null;
+		flyStep = Math.max(1e-6f, (float) new Vector3(newScene.getPoi(), newScene.getEye()).length() / 20);
 		SwingView newView = new SwingView(newScene.getPerspective(), panel);
 		scene = newScene;
 		camera = newScene.createCamera();
@@ -725,11 +1008,13 @@ public class SceneViewer {
 		view = newView;
 		int width = newScene.getPerspective().getPixelWidth(), height = newScene.getPerspective().getPixelHeight();
 		SwingUtilities.invokeLater(() -> {
-			// The window takes the size of the new scene's image (the layout must be invalidated for pack() to see it)
+			if (windowSized) return; // the window stays where the user put it (maybe on another screen), as large as it is
+			// The first scene gives its size to the window (the layout must be invalidated for pack() to see it)
 			panel.setPreferredSize(new Dimension(width, height));
 			panel.invalidate();
 			frame.pack();
-			frame.setLocationRelativeTo(null); // centered again, so that a larger window stays on the screen
+			frame.setLocationRelativeTo(null);
+			windowSized = true;
 		});
 	}
 
@@ -738,7 +1023,7 @@ public class SceneViewer {
 	/** A file chooser of the model files, in the working directory */
 	private static JFileChooser modelChooser() {
 		JFileChooser chooser = new JFileChooser(new File("."));
-		chooser.setFileFilter(new FileNameExtensionFilter("Models (*.av3d, *.av3d.gz, *.obj)", "av3d", "gz", "obj"));
+		chooser.setFileFilter(new FileNameExtensionFilter("Models (*.av3d, *.av3d.gz, *.obj, *.stl)", "av3d", "gz", "obj", "stl"));
 		return chooser;
 	}
 
@@ -798,7 +1083,7 @@ public class SceneViewer {
 	private void saveModel(Path file) {
 		String name = loadedScene;
 		ModelDocument document = sceneDocument(documents.get(name), sceneName(name), scene.getWorld(), scene.getLighting(),
-				shownEye != null ? shownEye : scene.getEye(), scene.getPoi(), scene.getPerspective(), scene.getRenderContext());
+				shownEye != null ? shownEye : scene.getEye(), shownPoi != null ? shownPoi : scene.getPoi(), scene.getPerspective(), scene.getRenderContext());
 		// The textures computed by the demos (the foliage of TempleRuins...) are written as PNG images next to the model
 		SaveOptions options = new SaveOptions().upgradeConfirmation(this::confirmUpgrade).keepBackup(true)
 				.writeComputedMaps(true);

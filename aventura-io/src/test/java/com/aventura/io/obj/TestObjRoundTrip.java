@@ -45,6 +45,7 @@ import org.junit.rules.TemporaryFolder;
 import com.aventura.context.PerspectiveContext;
 import com.aventura.context.RenderContext;
 import com.aventura.engine.RenderEngine;
+import com.aventura.io.UpAxis;
 import com.aventura.io.ModelDocument;
 import com.aventura.io.ModelFiles;
 import com.aventura.io.ModelFormats;
@@ -143,7 +144,7 @@ public class TestObjRoundTrip {
 	@Test
 	public void testTheTrianglesComeBackWhereTheWorldPutsThem() throws IOException {
 		World original = scene();
-		for (ObjUpAxis up : ObjUpAxis.values()) {
+		for (UpAxis up : UpAxis.values()) {
 			Path file = folder().resolve("scene-" + up + ".obj");
 			new ObjModelWriter(up).write(original, file, new SaveOptions());
 			ModelDocument doc = new ObjModelReader(up).read(file);
@@ -160,9 +161,9 @@ public class TestObjRoundTrip {
 	public void testTheUpAxisIsPartOfTheMeaningOfAFile() throws IOException {
 		World original = scene();
 		Path file = folder().resolve("scene.obj");
-		new ObjModelWriter(ObjUpAxis.Y_UP).write(original, file, new SaveOptions());
+		new ObjModelWriter(UpAxis.Y_UP).write(original, file, new SaveOptions());
 		// Read as if Z were up: the model is lying on its side, not the same
-		List<float[]> lying = worldTriangles(new ObjModelReader(ObjUpAxis.Z_UP).read(file).getWorld());
+		List<float[]> lying = worldTriangles(new ObjModelReader(UpAxis.Z_UP).read(file).getWorld());
 		List<float[]> expected = worldTriangles(original);
 		assertEquals(expected.size(), lying.size());
 		boolean sameEverywhere = true;

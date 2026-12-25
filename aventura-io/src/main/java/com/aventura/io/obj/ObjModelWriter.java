@@ -38,6 +38,7 @@ import java.util.Objects;
 
 import javax.imageio.ImageIO;
 
+import com.aventura.io.UpAxis;
 import com.aventura.io.ModelDocument;
 import com.aventura.io.ModelIOException;
 import com.aventura.io.ModelWriter;
@@ -79,20 +80,20 @@ import com.aventura.model.texture.Texture;
  */
 public class ObjModelWriter implements ModelWriter {
 
-	private final ObjUpAxis upAxis;
+	private final UpAxis upAxis;
 
 	/**
 	 * A writer of files whose up direction is Y, the usual convention.
 	 */
 	public ObjModelWriter() {
-		this(ObjUpAxis.Y_UP);
+		this(UpAxis.Y_UP);
 	}
 
 	/**
 	 * @param upAxis the up direction of the files this writer writes
 	 * @throws NullPointerException if it is null
 	 */
-	public ObjModelWriter(ObjUpAxis upAxis) {
+	public ObjModelWriter(UpAxis upAxis) {
 		this.upAxis = Objects.requireNonNull(upAxis, "The up axis cannot be null");
 	}
 

@@ -46,6 +46,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import com.aventura.io.UpAxis;
 import com.aventura.io.ModelDocument;
 import com.aventura.io.ModelIOException;
 import com.aventura.model.texture.SurfaceMap;
@@ -110,7 +111,7 @@ public class TestObjModelReader {
 
 	@Test
 	public void testZUpIsLeftAsItIs() throws IOException {
-		Vertex v = new ObjModelReader(ObjUpAxis.Z_UP).read(text("v 1 2 3\nv 0 0 0\nv 1 0 0\nf 1 2 3\n"), null).getWorld()
+		Vertex v = new ObjModelReader(UpAxis.Z_UP).read(text("v 1 2 3\nv 0 0 0\nv 1 0 0\nf 1 2 3\n"), null).getWorld()
 				.getElement(0).getVertex(0);
 		assertEquals(1, v.getPos().getX(), 0);
 		assertEquals(2, v.getPos().getY(), 0);
@@ -120,7 +121,7 @@ public class TestObjModelReader {
 	@Test
 	public void testNormalsAreConvertedToo() throws IOException {
 		// The normal (0, 1, 0), up in the file, is up (0, 0, 1) in the engine
-		Element e = read("v 0 0 0\nv 1 0 0\nv 0 0 -1\nvn 0 1 0\nvn 0 1 0\nvn 0 1 0\nf 1//1 2//2 3//3\n").getWorld().getElement(0);
+		Element e = read("v 0 0 0\nv 1 0 0\nv 0 0 -1\nvn 0 1 0\nvn 0.01 1 0\nvn 0 1 0.01\nf 1//1 2//2 3//3\n").getWorld().getElement(0);
 		Triangle t = e.getTriangle(0);
 		assertFalse("the normals of the file are used", t.isTriangleNormal());
 		assertEquals(0, e.getVertex(0).getNormal().getX(), 1e-6);
@@ -130,8 +131,8 @@ public class TestObjModelReader {
 
 	@Test
 	public void testUnnormalizedNormalIsNormalized() throws IOException {
-		Element e = new ObjModelReader(ObjUpAxis.Z_UP)
-				.read(text("v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 5\nvn 0 0 5\nvn 0 0 5\nf 1//1 2//2 3//3\n"), null).getWorld().getElement(0);
+		Element e = new ObjModelReader(UpAxis.Z_UP)
+				.read(text("v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 5\nvn 0.05 0 5\nvn 0 0.05 5\nf 1//1 2//2 3//3\n"), null).getWorld().getElement(0);
 		assertEquals(1, e.getVertex(0).getNormal().getZ(), 1e-6);
 	}
 
@@ -145,6 +146,20 @@ public class TestObjModelReader {
 		assertTrue(e.getTriangle(1).isTriangleNormal());
 		assertNull(e.getVertex(0).getNormal());
 		assertTrue("no warning about smoothing groups: the file gives the normals", d.getWarnings().isEmpty());
+	}
+
+	@Test
+	public void testEqualNormalsWrittenForEachCornerShareTheVertices() throws IOException {
+		// A smooth square, as 3ds Max writes it: one "vn" for each corner of each triangle, the same numbers for a position
+		ModelDocument d = read("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\n"
+				+ "vn 0 0 1\nvn 0.1 0 0.99\nvn 0 0.1 0.99\n"   // the first triangle: 1 2 3
+				+ "vn 0 0 1\nvn 0 0.1 0.99\nvn -0.1 0 0.99\n"  // the second one: 1 3 4
+				+ "f 1//1 2//2 3//3\nf 1//4 3//5 4//6\n");
+		Element e = d.getWorld().getElement(0);
+		assertEquals("4 positions, 4 normals that differ: 4 Vertices, not 6", 4, e.getNbVertices());
+		assertSame(e.getTriangle(0).getV1(), e.getTriangle(1).getV1());
+		assertSame(e.getTriangle(0).getV3(), e.getTriangle(1).getV2());
+		assertFalse(e.getTriangle(0).isTriangleNormal());
 	}
 
 	@Test

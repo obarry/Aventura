@@ -531,8 +531,8 @@ the file format, the architecture and the step-by-step plan are in [MODEL_FILE_I
   (MODEL_FILE_IO.md §3), and the documentation (README, DESIGN.md). Phase 1 is complete. Phase 3 is complete
   (December 2026, format 1.1): the atmosphere, the lighting, the cameras with their lens, the renderings and the
   shots, saved and opened again by the `SceneViewer`. Phase 4, OBJ: done (December 2026), `ObjModelReader` and
-  `ObjModelWriter` (`.obj` + `.mtl`), registered in `ModelFormats`, opened by the `SceneViewer` (MODEL_FILE_IO.md §3).
-  Next: phase 2 (the shapes as their parameters), then glTF 2.0; MODEL_FILE_IO.md §3 and §11.
+  `ObjModelWriter` (`.obj` + `.mtl`), registered in `ModelFormats`, opened by the `SceneViewer` (MODEL_FILE_IO.md §3). STL: done (December 2026), `StlModelReader` and
+  `StlModelWriter` (binary and ASCII). Next: phase 2 (the shapes as their parameters), then glTF 2.0; MODEL_FILE_IO.md §3 and §11.
 - **Textures computed texel by texel in a model file: done (December 2026).** A model file
   refers to its textures by the path of their image, so a texture computed by the program (the foliage of
   `TempleRuins`, the studio of the metals, the paint of `GearboxShowcase`) cannot be saved, and the `World` that uses
@@ -576,7 +576,7 @@ engine can already do it; what is missing is mostly around it. Each item stays a
 - **Textures from the classpath: done (3.3).** `new Texture(URL)`, e.g.
   `new Texture(MyApp.class.getResource("/texture/marble.jpg"))`; the demos read theirs this way, as resources of
   their module (`DemoTextures`).
-- **Model import.** The Aventura format and OBJ: done (§9, [MODEL_FILE_IO.md](MODEL_FILE_IO.md)); glTF 2.0 next.
+- **Model import.** The Aventura format, OBJ and STL: done (§9, [MODEL_FILE_IO.md](MODEL_FILE_IO.md)); glTF 2.0 next.
 - **Picking.** Which `Element` (and which triangle) is under a pixel, to react to a click: an ID buffer filled by a
   `FragmentConsumer` during the main pass (listed as an extension point in DESIGN §10), or a ray cast through the
   pixel and tested against the triangles. Labels (text attached to a 3D point) would go with it.

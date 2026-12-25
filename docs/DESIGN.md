@@ -134,7 +134,7 @@ for the *File* menu of `SceneViewer`).
 | `context` | `RenderContext` (how to rasterize) and `PerspectiveContext` (how to project) |
 | `engine` | The pipeline itself |
 | `view` | `GUIView` abstraction, `ImageView` (GUI-independent double buffer) and `SwingView`; `MapView` (maps of values, displayable in a view) |
-| `io`, `io.json`, `io.obj` (module `aventura-io`) | Model files: `ModelFiles`, `ModelFormats`, the reader and the writer of the Aventura format (`.av3d`) with its DTOs, and of the Wavefront OBJ format (`.obj`, `.mtl`); see [MODEL_FILE_IO.md](MODEL_FILE_IO.md) |
+| `io`, `io.json`, `io.obj`, `io.stl` (module `aventura-io`) | Model files: `ModelFiles`, `ModelFormats`, the reader and the writer of the Aventura format (`.av3d`) with its DTOs, of the Wavefront OBJ format (`.obj`, `.mtl`) and of the STL format (`.stl`); see [MODEL_FILE_IO.md](MODEL_FILE_IO.md) |
 
 The three `math` packages depend only on the JDK: no tracing, no other package of Aventura. They can be lifted
 as they are into another project.
