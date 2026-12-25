@@ -27,8 +27,9 @@
  * Reading and writing 3D model files: a {@link com.aventura.model.world.World} saved to a file and loaded back.
  * <p>
  * The Aventura format ({@code .av3d}, JSON text) comes first, since it alone holds the whole tree of the
- * {@link com.aventura.model.world.Element}s with their local matrices, colors and textures; other formats (OBJ,
- * glTF 2.0) will come later, through the same reader and writer interfaces.
+ * {@link com.aventura.model.world.Element}s with their local matrices, colors and textures; the Wavefront OBJ format
+ * ({@code com.aventura.io.obj}) comes next, for the models of other programs, and glTF 2.0 will follow, through the
+ * same reader and writer interfaces.
  * <p>
  * Since format 1.1 a file holds the scene around the World too, in a {@link com.aventura.io.ModelDocument}: the
  * lighting, the cameras ({@link com.aventura.io.SceneCamera}, with their {@link com.aventura.io.Lens}), the renderings

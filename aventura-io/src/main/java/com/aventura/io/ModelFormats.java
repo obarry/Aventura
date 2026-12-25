@@ -34,11 +34,14 @@ import java.util.function.Supplier;
 
 import com.aventura.io.json.JsonModelReader;
 import com.aventura.io.json.JsonModelWriter;
+import com.aventura.io.obj.ObjModelReader;
+import com.aventura.io.obj.ObjModelWriter;
 
 /**
  * The registry of the model file formats: which reader and which writer for a file, chosen by the extension of its
- * name. The Aventura format ({@code .av3d}, {@code .av3d.gz}) is registered from the start; OBJ and glTF will be
- * registered the same way (docs/MODEL_FILE_IO.md, phase 4), and an application can register its own.
+ * name. The Aventura format ({@code .av3d}, {@code .av3d.gz}) and the Wavefront OBJ format ({@code .obj}) are registered
+ * from the start; glTF will be registered the same way (docs/MODEL_FILE_IO.md, phase 4), and an application can
+ * register its own.
  * <pre>
  * ModelFormat format = ModelFormats.forFile(Path.of("temple.av3d"));   // the Aventura format
  * ModelDocument document = format.reader().get().read(file);
@@ -79,7 +82,11 @@ public final class ModelFormats {
 	public static final ModelFormat AVENTURA_3D = new ModelFormat("Aventura 3D", List.of(".av3d", ".av3d.gz"),
 			JsonModelReader::new, JsonModelWriter::new);
 
-	private static final List<ModelFormat> FORMATS = new CopyOnWriteArrayList<>(List.of(AVENTURA_3D));
+	/** The Wavefront OBJ format: the model in {@code .obj}, its materials in a {@code .mtl} library next to it */
+	public static final ModelFormat OBJ = new ModelFormat("Wavefront OBJ", List.of(".obj"), ObjModelReader::new,
+			ObjModelWriter::new);
+
+	private static final List<ModelFormat> FORMATS = new CopyOnWriteArrayList<>(List.of(AVENTURA_3D, OBJ));
 
 	/** Static methods only: no instance */
 	private ModelFormats() {

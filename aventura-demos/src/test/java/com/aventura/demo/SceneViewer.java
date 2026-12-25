@@ -114,9 +114,10 @@ import com.aventura.view.SwingView;
  *   (a halo around the Point and Spot lights, hidden by the objects in front of them, a disc and a halo for the sun). Light shafts adds
  *   the light shafts of the sun (checked at the start if the scene's sun has some; it only shows when Light glow is on and the sun is in the field of view).
  *   Atmosphere fades the colors with the distance to the camera, towards the color of the air (haze) and in the fogs of the World (the volumes where the air is thick), for the scenes whose World has an Atmosphere; Haze and Fog switch each of these
- *   two branches (Atmosphere.setHaze(), setFog()) when the scene has one. View menu: back to the scene's camera (Ctrl+R), save the image shown (Ctrl+S).
+ *   two branches (Atmosphere.setHaze(), setFog()) when the scene has one. View menu: back to the scene's camera (Ctrl+R), save the image shown (Ctrl+S), and the Statistics of the scene (key I): the size of its geometry
+ *   (Elements, triangles, vertices, textures) and the time of each phase of the last image (StatisticsWindow, shared by the demos).
  * - File menu: open a model file (Ctrl+O), save the scene shown as a model file (Ctrl+Shift+S), in the Aventura format
- *   (.av3d, or .av3d.gz compressed), through the aventura-io module (ModelFiles). A model opened is added to the Scene
+ *   (.av3d, or .av3d.gz compressed), through the aventura-io module (ModelFiles); Open reads Wavefront OBJ files (.obj) too. A model opened is added to the Scene
  *   menu, under the name of its file. The file holds the World (its geometry, colors and maps, and since format 1.1 its
  *   atmosphere) and, since format 1.1, the scene as it is shown (docs/MODEL_FILE_IO.md): its lighting (with the soft
  *   shadows as the Rendering menu had them), and its default shot, the camera where the mouse left it, with its lens
@@ -371,6 +372,8 @@ public class SceneViewer {
 	private Camera camera;
 	private Vector4 shownEye; // where the camera of the image shown is: what a save writes
 	private RenderEngine engine;
+	private StatisticsWindow statistics; // The statistics window of the scene shown, and the scene it is for (rendering thread)
+	private DemoScene statisticsOf;
 	// Written by the rendering thread, read by the EDT (paint, save, pitch limit)
 	private volatile SwingView view;
 	private volatile double sceneElevation = 0;
@@ -529,11 +532,41 @@ public class SceneViewer {
 		JMenuItem save = new JMenuItem("Save image...");
 		save.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S, KeyEvent.CTRL_DOWN_MASK));
 		save.addActionListener(e -> saveImage());
+		JMenuItem statistics = new JMenuItem("Statistics");
+		statistics.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_I, 0));
+		statistics.addActionListener(e -> showStatistics());
 		viewMenu.add(reset);
 		viewMenu.add(save);
+		viewMenu.addSeparator();
+		viewMenu.add(statistics);
 		bar.add(viewMenu);
 
 		return bar;
+	}
+
+	/**
+	 * Displays the statistics of the scene shown (EDT): its geometry (Elements, triangles, vertices, textures) and the
+	 * time of each phase of the last image (StatisticsWindow, as in the other demos). The rendering thread owns the scene
+	 * and the engine: it computes the report between two images, the window shows it.
+	 */
+	private void showStatistics() {
+		renderThread.execute(() -> {
+			if (scene == null || engine == null) return; // nothing loaded yet
+			// One window per scene: asked again for the same scene, it is the same window, updated
+			if (statistics == null || statisticsOf != scene) {
+				DemoScene shown = scene;
+				RenderEngine shownEngine = engine;
+				RenderContext context = shown.getRenderContext();
+				statisticsOf = shown;
+				statistics = new StatisticsWindow(frame, TITLE + " - " + loadedScene, shown.getWorld(), shownEngine)
+						.setImageDescription(() -> shown.getPerspective().getPixelWidth() + " x "
+								+ shown.getPerspective().getPixelHeight() + " pixels, " + context.getRenderingType()
+								+ (context.isShadowing() ? ", shadows" : "") + ", " + shownEngine.getRenderThreads() + " thread(s)");
+			}
+			StatisticsWindow window = statistics;
+			String report = window.report();
+			SwingUtilities.invokeLater(() -> window.show(report));
+		});
 	}
 
 	/** Adds a scene to the Scene menu (EDT) */
@@ -705,7 +738,7 @@ public class SceneViewer {
 	/** A file chooser of the model files, in the working directory */
 	private static JFileChooser modelChooser() {
 		JFileChooser chooser = new JFileChooser(new File("."));
-		chooser.setFileFilter(new FileNameExtensionFilter("Aventura 3D models (*.av3d, *.av3d.gz)", "av3d", "gz"));
+		chooser.setFileFilter(new FileNameExtensionFilter("Models (*.av3d, *.av3d.gz, *.obj)", "av3d", "gz", "obj"));
 		return chooser;
 	}
 
