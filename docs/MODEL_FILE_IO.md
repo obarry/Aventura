@@ -77,10 +77,35 @@ The format is designed in layers, so that each phase is useful on its own.
 | **1. Geometry tree** | `World` colors, `Element` tree, local matrices, element colors and specular data, vertices, normals, triangles, triangle colors, textures. Geometry is written **raw** for every element, including the built-in shapes. | Always correct, whatever the shape; no new getters on the shapes; this is the full round trip. |
 | **2. Procedural shapes** | A built-in shape may be written as `type` + constructor parameters instead of raw vertices and triangles; the reader rebuilds it by calling the constructor and `build()`. | Much smaller and hand-editable files, but it needs getters on the shapes and a type registry, so it comes after the raw round trip works. |
 | **3. Scene** | The atmosphere of the `World` (`Haze`, `SphericalFog`); the lighting (every kind of light, with its shadow settings and its `LightAppearance`); the **cameras**, each with its lens; named **rendering settings** (`RenderContext`); **shots**, a camera with a rendering setting, and the default shot. Format 1.1. | Everything that makes a complete scene, kept out of phase 1 to keep the first iteration small. |
-| **4. Other formats** | **glTF 2.0** (`.gltf` / `.glb`) as the interchange format with the rest of the world, and OBJ (+ `.mtl`) as the simple one, both registered in the same reader/writer registry. | glTF is the standard that keeps a **node hierarchy with local matrices**, which is exactly the `Element` / `Transformation` model (OBJ is flat geometry only), and a `.glb` is self-contained. OBJ is the cheaper first step (already the roadmap idea "Model import OBJ" of [DESIGN.md §12](DESIGN.md#12-history-limitations-and-roadmap)) and needs no JSON library. glTF needs JSON, so it lives in the I/O module, next to the Aventura format. The `.av3d` format stays first because it alone holds what glTF has no place for (procedural shapes, camera and lights of Aventura, atmosphere). See [section 11](#11-open-questions-and-decisions). |
+| **4. Other formats** | **OBJ** (+ `.mtl`) as the simple one, **done (December 2026)**, see [The OBJ format](#the-obj-format-phase-4-done); **STL** (binary and ASCII), the format of 3D printing, **done (December 2026)**, see [The STL format](#the-stl-format-phase-4-done); **glTF 2.0** (`.gltf` / `.glb`) as the interchange format with the rest of the world, next. All registered in the same reader/writer registry. | glTF is the standard that keeps a **node hierarchy with local matrices**, which is exactly the `Element` / `Transformation` model (OBJ is flat geometry only), and a `.glb` is self-contained. OBJ is the cheaper first step (already the roadmap idea "Model import OBJ" of [DESIGN.md §12](DESIGN.md#12-history-limitations-and-roadmap)) and needs no JSON library. glTF needs JSON, so it lives in the I/O module, next to the Aventura format. The `.av3d` format stays first because it alone holds what glTF has no place for (procedural shapes, camera and lights of Aventura, atmosphere). See [section 11](#11-open-questions-and-decisions). |
 
 Raw geometry is the safe baseline (phase 1); the parameters of the shapes are an optimization of file size
 and readability (phase 2).
+
+### The OBJ format (phase 4, done)
+
+December 2026, package `com.aventura.io.obj`: `ObjModelReader` and `ObjModelWriter`, registered in `ModelFormats` for
+the extension `.obj` (`ModelFormats.OBJ`). The format is flat, so what it keeps is a subset of what `.av3d` keeps, and
+every choice below is about what to do with the difference.
+
+| Subject | Decision | Why |
+|---|---|---|
+| **Up axis** | `UpAxis` (shared with STL): `Y_UP` by default (the usual convention: Blender, Maya, the models of the web), `Z_UP` as the engine. A file with Y up is turned a quarter turn around X, `(x, y, z)` to `(x, -z, y)`, and back when written. A rotation, never a mirror, so the winding of the faces stays. | The format does not say which axis is up; the choice is made by the constructor of the reader and of the writer (the registry has the default ones). |
+| **Hierarchy and transformations** | Read: each object (`o`) or group (`g`) is an `Element`, a child of the `World`, named as in the file (not numbered). Written: each `Element` with triangles is an object, its vertices and normals in the World (the accumulated transformation applied; the normals by the inverse transpose). An `Element` without triangle is not written, so the tree is lost. | OBJ has neither. A mirror (negative determinant) reverses the corners of the triangles, so that they stay counter-clockwise. |
+| **Polygons** | A face of more than 3 vertices is cut by ear clipping (`Triangulator`), right for a polygon that is not convex; the triangles keep the winding of the polygon. Faces of more than 256 vertices are cut as a fan. | The engine draws triangles only. |
+| **Vertices** | An `Element` has one `Vertex` per distinct position and normal of the faces that use them. The texture coordinates are not part of a `Vertex` in the engine: they go on the triangle. Triangles without area are left out, with a warning. | Shares the vertices of smooth surfaces, keeps two normals at a cube corner. |
+| **Normals** | A face whose three corners have a normal is shaded with them; any other face is flat (`faceNormal`), and so is a face whose corners all refer to the same normal, on the side the face points to (a model exported flat shaded, one normal per face): its corners then share the Vertex of their position, instead of one Vertex per corner (a model of 500,000 positions had 2,000,000 Vertices, and the projection of them took 290 ms of each image). Smoothing groups (`s`) are not used (a warning says so when it matters). Written: the normal of the vertex, or the normal of the face for the triangles shaded flat. | Same two shadings as in the Aventura format. |
+| **Open or closed** | Read: open `Element`s, faces visible from both sides (`rectoVerso`), as the meshes of the engine do for an open Element, unless the triangles of an object form a closed surface: every edge shared by exactly two triangles that go through it in opposite directions, and a positive volume (the counter-clockwise side is outside). It is then a closed `Element`, and the faces turned away are neither drawn nor cast shadows. | A file does not say whether a mesh is closed; both sides is the safe choice, and the engine can drop half of the triangles of a mesh that is known to be closed. A mesh with one hole (the eye sockets of a head) stays open. |
+| **Materials** | `Kd` is the color of the triangles, `map_Kd` the texture (read with `REPEAT`, as OBJ viewers do; the origin of `vt` is at the bottom of the image, `v = 1 - t`), `Ks` and `Ns` the specular of the `Element` (the first material that has them; a warning if another differs), `Ke` the emission of the triangles. Written: one material per combination, named `color_RRGGBB` or `tex_name`; the color of a triangle is its own, else that of its `Element` or of the closest parent that has one, else the color of the World. | The engine has one specular setting per `Element` and no transparency (`d` and `Tr` are read, not used). |
+| **Images** | Referred to by a path relative to the model (and to its `.mtl`, which is next to it), as in `.av3d`. A texture read with another direction or orientation than the default, one with no image file (computed, or read from a jar) are written as PNG in `name.maps/`; the ones with no file only with `SaveOptions.writeComputedMaps(true)`, as in `.av3d`. | OBJ cannot say a direction or an orientation: the texels are written as they are in memory. |
+| **Missing texture or library** | A warning in `ModelDocument.getWarnings()`, not an error. A file that cannot be read (an index that does not exist, a number that is not one) is refused with the line number. | Models found on the web often come without their images; the geometry is worth opening. |
+| **Not kept** | Lines, points, curves, surfaces; transparency, bump, reflection and other maps; the lights, cameras and atmosphere of the document; the wrap modes, the emission, specular and reflection maps of the `Element`s. Reading counts what it ignores in the warnings. | Nothing in the engine to show them, or nothing in OBJ to hold them. |
+| **Streams** | Reading a stream works (the library is ignored if there is no folder); writing to a stream is refused. | An OBJ model is two files. |
+
+The tests (`TestObjModelReader`, `TestObjModelWriter`, `TestObjRoundTrip`, `TestTriangulator`) check the text written,
+the axes, the transformations and the mirror, the materials and the images, the files that are refused, and that a World
+written and read back has the same triangles where the World puts them, the same normals and colors, and renders the
+same picture (to 2 levels of one channel at most). The `SceneViewer` opens `.obj` files like `.av3d` ones.
 
 **What phase 1 keeps, measured on the scenes of the documentation** (December 2026, `DocumentationImages.scenes()`,
 each scene saved, read back and rendered again from the same camera, with the same lights): **the 20 scenes are
@@ -106,6 +131,27 @@ What phase 1 does not keep:
 | The **class** of the shapes | A `Sphere` is read back as a plain `Element` with the same geometry: same image, but it cannot be rebuilt (`rebuild()` would empty it) | Phase 2 |
 
 ---
+
+### The STL format (phase 4, done)
+
+December 2026, package `com.aventura.io.stl`: `StlModelReader` and `StlModelWriter`, registered in `ModelFormats` for
+the extension `.stl` (`ModelFormats.STL`). STL is a bare list of triangles (three corners each, a normal that many programs
+write wrong, and nothing else): no color, no material, no unit, no tree. It is the format of 3D printing and of CAD.
+
+| Subject | Decision | Why |
+|---|---|---|
+| **Binary or ASCII** | Told from the content, not from the name or the header: a file of exactly 80 + 4 + 50 x count bytes is binary (even if its header starts with "solid", as some programs write); else a text that starts with `solid` and has `facet` lines is ASCII; another size that is not a text is read as binary, with the missing triangles refused (the file is cut short) or the extra bytes ignored with a warning. gzip is recognized by its first bytes. | The two forms exist in the wild, and the two usual tests (the extension, the word "solid") are both wrong for some programs. |
+| **Welding** | The corners of the triangles that have the same position (the same numbers, exactly) share one `Vertex` in their Element. | The file repeats each position for each triangle: without it, a model of 1,000,000 triangles has 3,000,000 corners instead of 500,000 positions, and the geometry stage projects each of them. |
+| **Shading** | Flat: the normal of a triangle comes from the order of its corners (counter-clockwise from outside), the normal of the file is not used. | The normals of the files are often zero or turned inside out. |
+| **Elements** | One for a binary file, named after the file; in an ASCII file one per `solid`, named as it is. Open, both sides shown, unless the triangles close a surface seen from the outside: `MeshTopology.closeIfWatertight()`, shared with OBJ. | Same reasons as OBJ. |
+| **Up axis** | `UpAxis.Z_UP` by default, as the engine (CAD, slicers, Blender); `Y_UP` for the others. | The format does not say. |
+| **Not kept** | Triangles without area (a warning), the 16 bits attribute of the binary triangles when it is not zero (a warning: some programs keep a color there, in incompatible ways). | |
+| **Writer** | Binary by default (an ASCII writer by `new StlModelWriter(upAxis, true)`). Every triangle of every Element, in the World (the transformations of the tree are applied, a mirror reverses the corners), with its normal worked out from the corners. Colors, textures, lights, cameras and the tree are not written. A stream can be written (one file). A World without triangle is refused. | There is no place for them in the format. |
+
+The tests (`TestStlModelReader`, `TestStlModelWriter`) check both forms, the welding, the closed surfaces, the axes, the
+files that are refused, the transformations and the mirror, and the round trips in binary, ASCII and with Y up. A
+binary and an OBJ export of the same Blender model (1,007,616 triangles) read as the same geometry: the same
+vertices, the same bounding box and area, in 1.1 s (the OBJ in 1.7 s).
 
 ## 4. The Aventura JSON format
 
@@ -636,7 +682,7 @@ Each step ends with `mvn test` green (engine, and I/O module once it exists).
        (`TempleRuins` with its camera and its near plane at 0.10); a file without shot is still seen from a camera
        computed from its bounding box. The viewer turns its camera with Z up: the up vector of a camera of the file
        is not used. The documentation (README, DESIGN, this document, the BACKLOG).
-13. **Phase 4** (optional): OBJ reader and writer, then glTF 2.0 (`.gltf` / `.glb`), in the same registry (see [section 11](#11-open-questions-and-decisions) for the order).
+13. **Phase 4** (optional): OBJ reader and writer (**done**, December 2026), then glTF 2.0 (`.gltf` / `.glb`), in the same registry (see [section 11](#11-open-questions-and-decisions) for the order).
 
 **Order decided (December 2026):** phase 3 (the camera, its perspective to be discussed first, the lights, the
 atmosphere) comes before phase 2. Phase 3 completes what a file keeps, which a scene opened again visibly lacks
@@ -819,6 +865,6 @@ older reader. A cycle cannot occur since the tree is written as nested objects.
   on the machine (the number of rendering threads) and debug aids (the landmarks, the normals). Phase 3 saves the
   first kind only. A later design might split it, between the look of the scene and the settings of the machine
   (BACKLOG §5).
-- **glTF 2.0 and OBJ, in which order?** The earlier analysis of the geometry module recommended glTF as *the* standard format. The decision taken here is that the Aventura format comes first (it holds everything), and that glTF and OBJ come in phase 4. Proposal: OBJ first (a day of work, a good test of the reader/writer registry with a second format), then glTF (`.glb` first, since it is a single file; `.gltf` with external textures follows the same relative-path rule as `.av3d`). To be confirmed when phase 1 is done.
+- **glTF 2.0 after OBJ (OBJ is done).** The earlier analysis of the geometry module recommended glTF as *the* standard format. The decision taken here is that the Aventura format comes first (it holds everything), and that glTF and OBJ come in phase 4. Proposal: OBJ first (a day of work, a good test of the reader/writer registry with a second format), then glTF (`.glb` first, since it is a single file; `.gltf` with external textures follows the same relative-path rule as `.av3d`). To be confirmed when phase 1 is done.
 - **Ids.** `Element` ids are assigned by a static counter and are not stable between runs; they are not
   written, and the names (with the id suffix the constructor adds) are written as plain text.

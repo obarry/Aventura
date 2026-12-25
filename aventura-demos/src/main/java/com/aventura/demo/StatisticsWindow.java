@@ -141,7 +141,17 @@ public class StatisticsWindow {
 	 * it), and prints them in the console. Asked again, the same window is updated.
 	 */
 	public void show() {
-		String report = report();
+		show(report());
+	}
+
+	/**
+	 * Displays a report already computed (see report()) in the window, and prints it in the console: for an application
+	 * whose scene belongs to another thread than the one of the window, which computes the report there (the report is
+	 * computed on the thread that calls report(), the window is shown by the thread that calls this method: the Swing one).
+	 *
+	 * @param report the text to display, from report()
+	 */
+	public void show(String report) {
 		System.out.println(report);
 
 		if (dialog == null) {
