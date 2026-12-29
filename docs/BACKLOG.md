@@ -628,6 +628,13 @@ on the `perf-multithreading` branch:
      for the regularity rather than the throughput), or leaving a core or two free for the GC, the JIT and Swing
      (`RENDER_THREADS_AUTO` one thread fewer than the processors: the opposite of the choice of DESIGN.md §8, to be
      discussed).
+- **A model with one big Element (study, December 2026).** 77% of the image of a one-million-triangle model stays on one
+  thread (the sort and the binning of the commands, the geometry of a single Element), and two threads are slower than
+  one. Measured on prototypes, with identical images: **E1** the early rejection of the triangles without a pixel
+  center, in the geometry stage (1,154 to 304 ms per image), **E2** the sort of the commands on primitive keys,
+  **E3** the shadow map kept in the `SceneViewer` (`setStaticShadowCasters(true)`), then the shadow pass, the bins and
+  the Elements cut into ranges of triangles (E4 to E6). Details and numbers in
+  [MESH_DECIMATION.md §1b](MESH_DECIMATION.md#1b-before-decimation-what-the-engine-keeps-on-one-thread); E1 to E3 come before the decimation.
 - **R1**: hierarchical frustum culling by `Element`, before any new threads.
 - **MT4 / MT5, done (December 2026)**: the geometry stages of the main pass and of the shadow maps in parallel, by
   batches of `Element`s (`ElementBatches`), with identical images.
