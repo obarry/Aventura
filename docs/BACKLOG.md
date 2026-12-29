@@ -630,11 +630,12 @@ on the `perf-multithreading` branch:
      discussed).
 - **A model with one big Element (study, December 2026).** 77% of the image of a one-million-triangle model stays on one
   thread (the sort and the binning of the commands, the geometry of a single Element), and two threads are slower than
-  one. Measured on prototypes, with identical images: **E1** the early rejection of the triangles without a pixel
-  center, in the geometry stage (1,154 to 304 ms per image), **E2** the sort of the commands on primitive keys,
-  **E3** the shadow map kept in the `SceneViewer` (`setStaticShadowCasters(true)`), then the shadow pass, the bins and
-  the Elements cut into ranges of triangles (E4 to E6). Details and numbers in
-  [MESH_DECIMATION.md §1b](MESH_DECIMATION.md#1b-before-decimation-what-the-engine-keeps-on-one-thread); E1 to E3 come before the decimation.
+  one. **E1 to E3 done (December 2026), with identical images**: **E1** the early rejection of the triangles without a
+  pixel center, in the geometry stage, **E2** the sort of the commands on primitive keys (parallel when threaded),
+  **E3** the shadow map kept in the `SceneViewer` (`setStaticShadowCasters(true)`); the monkey goes from 1,223 to 292 ms
+  per image without shadows, from 1,467 to 529 ms with them (one thread). To do: the shadow pass, the bins and the
+  Elements cut into ranges of triangles (E4 to E7). Details and numbers in
+  [MESH_DECIMATION.md §1b](MESH_DECIMATION.md#1b-before-decimation-what-the-engine-keeps-on-one-thread).
 - **R1**: hierarchical frustum culling by `Element`, before any new threads.
 - **MT4 / MT5, done (December 2026)**: the geometry stages of the main pass and of the shadow maps in parallel, by
   batches of `Element`s (`ElementBatches`), with identical images.

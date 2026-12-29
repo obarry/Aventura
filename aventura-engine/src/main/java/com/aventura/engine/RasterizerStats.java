@@ -88,6 +88,19 @@ public class RasterizerStats {
 	}
 
 	/**
+	 * Records triangles that the geometry stage left out of the DrawList because they cover no pixel center
+	 * (TriangleRasterizer.rowsWithoutPixelCenter()): as recordTriangle() would have recorded each of them, with no
+	 * pixel, so that the counters do not depend on where the triangle was rejected.
+	 *
+	 * @param triangles     the number of triangles left out
+	 * @param withLines     how many of them have at least one row inside the screen
+	 */
+	public void recordSkipped(int triangles, int withLines) {
+		renderedTriangles += triangles;
+		trianglesWithLines += withLines;
+	}
+
+	/**
 	 * Snapshots the running totals and computes what changed since the previous call (or since
 	 * this object was created, for the first call). Call once per frame for the main render pass,
 	 * or once per generateShadowMap(World) call for a shadow pass.

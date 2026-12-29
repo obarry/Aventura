@@ -125,6 +125,49 @@ public class TriangleRasterizer {
 	}
 
 	/**
+	 * Quick test, before any set-up and any allocation, of a triangle on the whole screen: does it cover at least one pixel
+	 * center? It uses exactly the bounds of the rows and the columns of rasterize() (the early rejection, performance
+	 * audit R4), so that a triangle it rejects draws nothing and is counted as rasterize() counts it. The geometry stage
+	 * uses it to leave such a triangle out of the DrawList altogether (RenderEngine): on a model with far more triangles than
+	 * pixels, most of them are rejected and no longer pay for a normal, a Material, a command, a sort and a bin.
+	 *
+	 * Only valid for corners that are all in front of the camera (see NearPlaneClipper.isInFront()): otherwise their
+	 * projection is meaningless.
+	 *
+	 * @param v1  a corner, projected
+	 * @param v2  a corner, projected
+	 * @param v3  a corner, projected
+	 * @param ctx the size of the screen
+	 * @return -1 if the triangle may cover a pixel center (it has to be rasterized), else the number of its rows inside the
+	 *         screen (0 if there is none): what rasterize() counts in getRasterizedLines() before it returns
+	 * @since Dec 2026
+	 */
+	public static int rowsWithoutPixelCenter(Vertex v1, Vertex v2, Vertex v3, PerspectiveContext ctx) {
+		
+		int halfWidth = ctx.getPixelHalfWidth();
+		int halfHeight = ctx.getPixelHalfHeight();
+		
+		float x1 = v1.getProjPos().get3DX() * halfWidth;
+		float x2 = v2.getProjPos().get3DX() * halfWidth;
+		float x3 = v3.getProjPos().get3DX() * halfWidth;
+		
+		float y1 = v1.getProjPos().get3DY() * halfHeight;
+		float y2 = v2.getProjPos().get3DY() * halfHeight;
+		float y3 = v3.getProjPos().get3DY() * halfHeight;
+		
+		int firstRow = Math.max((int) Math.ceil(Math.min(y1, Math.min(y2, y3))), -halfHeight);
+		int endRow = Math.min((int) Math.ceil(Math.max(y1, Math.max(y2, y3))), halfHeight + 1); // Exclusive
+		
+		int firstColumn = Math.max((int) Math.ceil(Math.min(x1, Math.min(x2, x3))), -halfWidth);
+		int endColumn = Math.min((int) Math.ceil(Math.max(x1, Math.max(x2, x3))), halfWidth + 1); // Exclusive
+		
+		if (firstRow >= endRow || firstColumn >= endColumn) {
+			return Math.max(0, endRow - firstRow);
+		}
+		return -1;
+	}
+
+	/**
 	 * Cancels setRows(): draws on the whole screen (the default).
 	 */
 	public void setAllRows() {

@@ -95,6 +95,40 @@ public class TestTriangleRasterizer {
 	}
 
 	@Test
+	public void testRowsWithoutPixelCenter_agreesWithRasterize() {
+		System.out.println("***** Test TriangleRasterizer : rowsWithoutPixelCenter() rejects only triangles that rasterize() draws nothing for, and counts their rows as it does *****");
+
+		java.util.Random random = new java.util.Random(20261229L);
+		int rejected = 0, kept = 0, rejectedWithRows = 0;
+		for (int i = 0; i < 20000; i++) {
+			// Small triangles most of the time (a fraction of a pixel to a few pixels), sometimes large, some off the screen
+			float size = i % 10 == 0 ? 60 : (i % 3 == 0 ? 3 : 0.8f);
+			float cx = (random.nextFloat() - 0.5f) * 110, cy = (random.nextFloat() - 0.5f) * 80;
+			Triangle t = triangle(cx + (random.nextFloat() - 0.5f) * size, cy + (random.nextFloat() - 0.5f) * size,
+					cx + (random.nextFloat() - 0.5f) * size, cy + (random.nextFloat() - 0.5f) * size,
+					cx + (random.nextFloat() - 0.5f) * size, cy + (random.nextFloat() - 0.5f) * size);
+
+			int rows = TriangleRasterizer.rowsWithoutPixelCenter(t.getV1(), t.getV2(), t.getV3(), ctx);
+
+			RecordingConsumer consumer = new RecordingConsumer();
+			rasterizer.resetStats();
+			rasterizer.rasterize(t, consumer);
+			if (rows >= 0) {
+				rejected++;
+				if (rows > 0) rejectedWithRows++;
+				assertTrue("a rejected triangle draws no pixel, triangle " + i, consumer.hits.isEmpty());
+				assertEquals("the rows counted by rasterize(), triangle " + i, rows, rasterizer.getRasterizedLines());
+			} else {
+				kept++;
+			}
+		}
+		// The test is only worth something if both cases happen, and rejected triangles with rows inside the screen too
+		assertTrue("rejected: " + rejected, rejected > 1000);
+		assertTrue("kept: " + kept, kept > 1000);
+		assertTrue("rejected with rows inside the screen: " + rejectedWithRows, rejectedWithRows > 100);
+	}
+
+	@Test
 	public void testRectangle_coversExactlyThePixelCenters_eachOnce() {
 		System.out.println("***** Test TriangleRasterizer : a rectangle split in 2 triangles covers each pixel center inside it exactly once *****");
 
