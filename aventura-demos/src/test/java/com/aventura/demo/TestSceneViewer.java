@@ -235,6 +235,22 @@ public class TestSceneViewer {
 	}
 
 	@Test
+	public void testKeepShadowMaps_declaresTheCastersStatic() {
+		System.out.println("***** Test SceneViewer : the shadow maps are kept from one image to the next *****");
+
+		DirectionalLight sun = new DirectionalLight(new Vector3(0, 0, -1), 1f);
+		PointLight lamp = new PointLight(new Vector4(0, 0, 5, 1), 20f);
+		Lighting lighting = new Lighting(sun, new AmbientLight(0.1f));
+		lighting.addPointLight(lamp);
+		assertFalse(sun.isStaticShadowCasters());
+		SceneViewer.keepShadowMaps(lighting);
+		assertTrue(sun.isStaticShadowCasters());
+		assertTrue(lamp.isStaticShadowCasters());
+		SceneViewer.keepShadowMaps(null);
+		SceneViewer.keepShadowMaps(new Lighting(new AmbientLight(0.1f)));
+	}
+
+	@Test
 	public void testScenes_namesAndCameras() {
 		System.out.println("***** Test SceneViewer : every scene of the documentation has a name and a camera to turn around *****");
 

@@ -966,6 +966,20 @@ public class SceneViewer {
 		}
 	}
 
+	/**
+	 * The World of a scene shown by the viewer never changes: only the camera moves (and the rendering options, which
+	 * do not touch the shadow casters). The shadow maps are then kept from one image to the next instead of being
+	 * drawn again at each image, which is a large part of the time of an image for a model with many triangles.
+	 */
+	static void keepShadowMaps(Lighting lighting) {
+		if (lighting == null || lighting.getShadowingLights() == null) {
+			return;
+		}
+		for (ShadowingLight light : lighting.getShadowingLights()) {
+			light.setStaticShadowCasters(true);
+		}
+	}
+
 	/** Rendering thread: creates the scene, its camera, a SwingView of its size and the engine */
 	private void load(String name) {
 		SwingUtilities.invokeLater(() -> frame.setTitle(TITLE + " - loading " + name + "..."));
@@ -1002,6 +1016,7 @@ public class SceneViewer {
 		sceneHasHaze = air != null && air.getHaze() != null;
 		sceneHasFog = air != null && !air.getFogs().isEmpty();
 		sceneSoftShadows = hasSoftShadows(newScene.getLighting());
+		keepShadowMaps(newScene.getLighting());
 		sceneLightShafts = hasLightShafts(newScene.getLighting());
 		loadedScene = name;
 		sceneElevation = elevation(newScene.getEye(), newScene.getPoi());

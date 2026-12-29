@@ -104,8 +104,8 @@ frames of `PerfBench`):
 - **The shadow pass (210 to 220 ms) is the largest part left**, and it does not use the threads either (one
   Element). It has the same two remedies (a triangle without a texel center is not drawn into the map, the Element cut
   into ranges of triangles). For a model that does not move, the **shadow map can be kept** from one image to the
-  next, which the `SceneViewer` does not declare yet (`setStaticShadowCasters(true)` on its lights): the shadow phase
-  goes from about 210 ms to 5 ms while only the camera moves. The scenes of the `SceneViewer` are snapshots that do not move (to check scene by scene).
+  next, which the `SceneViewer` now declares (`setStaticShadowCasters(true)` on the lights of every scene it loads): the shadow phase
+  goes from about 210 ms to 5 ms while only the camera moves. The scenes of the `SceneViewer` never change their World once built, only the camera and the rendering options move.
 - **What would make the threads useful for one big Element**, in this order of value: the bins and the statistics
   built by the band threads themselves (each band thread scans the first and last band of each command, no shared
   list); the vertices projected by ranges of vertices (`worldProject()` and the projection); the geometry stage of an
@@ -116,13 +116,20 @@ frames of `PerfBench`):
 
 | # | Proposal | Effort | Gain on the monkey |
 |---|---|---|---|
-| E1 | Early rejection of the triangles without a pixel center, in the geometry stage | S | 1,154 to 304 ms |
-| E2 | Sort of the commands on primitive keys (stable), `parallelSort` | S | 340 to 90 ms, then 15 ms after E1 |
-| E3 | `SceneViewer`: shadow map kept (`setStaticShadowCasters(true)`), a model file never moves | XS | shadows 210 to 5 ms |
+| E1 | Early rejection of the triangles without a pixel center, in the geometry stage (**done**) | S | 1,154 to 304 ms |
+| E2 | Sort of the commands on primitive keys (stable), `parallelSort` (**done**) | S | 340 to 90 ms, then 15 ms after E1 |
+| E3 | `SceneViewer`: shadow map kept (`setStaticShadowCasters(true)`), a model file never moves (**done**) | XS | shadows 210 to 5 ms |
 | E4 | The same rejection in the shadow pass; the shadow pass in bands of triangles | M | the 210 ms left |
 | E5 | Bins and statistics built by the band threads; vertices projected by ranges | M | the 70 to 100 ms of sequential code left |
 | E6 | The geometry stage cuts a big Element into ranges of triangles (`ElementBatches`), see below | M | 110 to 82 ms after E1 on two cores; more with more cores |
 | E7 | Fewer objects born per image (the projected positions and normals updated in place, a `Material` shared by the triangles of a flat color), or `-XX:+UseParallelGC` for the `SceneViewer` | S to M | see below: the collector costs 60 to 160 ms per image on this model |
+
+**E1, E2 and E3 are in the engine.** The monkey (1,007,616 triangles, one Element, 800 x 450, two cores) goes from
+1,223 to 292 ms without shadows on one thread (1,677 to 369 ms on two) and from 1,467 to 529 ms with shadows (1,596 to
+531 ms on two); the images are identical pixel for pixel (same checksum), and so are the statistics, which also report
+the number of triangles left out for covering no pixel center. The scenes of the demos (few, large triangles) are not
+changed (gearbox 230 ms, shadows with a 3 x 3 filter 59 to 66 ms, before and after). With E3 the shadow pass of a
+`SceneViewer` scene is drawn once. What is left is E4 to E7.
 
 **Cutting an Element into ranges of triangles (E6), prototyped.** The cut is a cap on the size of a batch
 (`ElementBatches.chunk`, 0 for the present behavior, a value such as 10,000 triangles in a `RenderContext` setting that

@@ -116,7 +116,10 @@ public class RenderEngine {
 	private int nbt_in = 0; // Number of triangles finally displayed
 	private int nbt_out = 0; // Number of triangles not displayed
 	private int nbt_bf = 0; // Nb of triangles back facing (counted if backface culling is activated)
+	private int nbt_small = 0; // Nb of triangles left out of the DrawList for covering no pixel center (counted in nbt_in too)
 	private int nbe = 0; // Number of Elements processed
+	// Whether the geometry stage leaves out the triangles that cover no pixel center (always, see setEarlyRejection())
+	private boolean earlyRejection = true;
 	// Model
 	private World world;
 	private Lighting lighting;
@@ -274,6 +277,7 @@ public class RenderEngine {
 		nbt_in = 0;
 		nbt_out = 0;
 		nbt_bf = 0;
+		nbt_small = 0;
 		nbe = 0;
 
 		// Follow a resizing of the GUIView, if any -- before refreshing the View*Projection matrix below, since the
@@ -496,6 +500,8 @@ public class RenderEngine {
 		nbt_in += stage.nbt_in;
 		nbt_out += stage.nbt_out;
 		nbt_bf += stage.nbt_bf;
+		nbt_small += stage.nbSmall;
+		stats.recordSkipped(stage.nbSmall, stage.nbSmallWithLines); // Counted as the rasterizer would have counted them
 	}
 
 	/**
@@ -595,6 +601,10 @@ public class RenderEngine {
 		private int nbt_out = 0; // Number of triangles not displayed
 		private int nbt_bf = 0; // Nb of triangles back facing (counted if backface culling is activated)
 		private int nbe = 0; // Number of Elements processed
+		private int nbSmall = 0; // Number of triangles left out for covering no pixel center (see rejectsSmall())
+		private int nbSmallWithLines = 0; // Among them, those with at least one row inside the screen (see RasterizerStats)
+		// Whether the Element being prepared may have its triangles left out for covering no pixel center (see canRejectSmall())
+		private boolean rejectSmall = false;
 		// The neighbors of the edges of the Element being prepared (see addEdges()), and the index of its triangle being prepared
 		private EdgeTopology edgeTopology = null;
 		private int triangleIndex = 0;
@@ -606,7 +616,55 @@ public class RenderEngine {
 
 		/** Resets the counters, for a new frame. The DrawList is emptied by its reader. */
 		void resetStats() {
-			nbt = nbt_in = nbt_out = nbt_bf = nbe = 0;
+			nbt = nbt_in = nbt_out = nbt_bf = nbe = nbSmall = nbSmallWithLines = 0;
+		}
+
+		/**
+		 * Early rejection (performance audit R4, moved from the rasterizer): a triangle whose bounding box on the screen holds
+		 * no pixel center draws nothing, so it is left out of the DrawList before it pays for its normal, its Material, its
+		 * command, its depth key, its place in the sort and in a band. On a model with far more triangles than pixels (a scan,
+		 * a subdivided surface) this is most of them. The test is the one of TriangleRasterizer.rasterize(), and the
+		 * triangle is counted in the statistics as the rasterizer would have counted it: the images and the counters
+		 * are the same.
+		 *
+		 * @return the number of rows of the triangle inside the screen (see TriangleRasterizer.rowsWithoutPixelCenter()) if
+		 *         it covers no pixel center and can be left out, else -1
+		 */
+		private int rowsIfSmall(Triangle t) {
+			Vertex v1 = t.getV1(), v2 = t.getV2(), v3 = t.getV3();
+			// A triangle that the near plane cuts has no meaningful projection: it is left to the rasterizer
+			if (perspectiveContext.getPerspectiveType() == PerspectiveType.FRUSTUM
+					&& !NearPlaneClipper.isInFront(v1, v2, v3, perspectiveContext.getPerspective().getNear())) {
+				return -1;
+			}
+			return TriangleRasterizer.rowsWithoutPixelCenter(v1, v2, v3, perspectiveContext);
+		}
+
+		/** The case of rejectSmall with back face culling, after the back face test: true if the triangle was left out */
+		private boolean skipsSmall(Triangle t) {
+			int rows = rowsIfSmall(t);
+			if (rows < 0) return false;
+			skipSmall(rows);
+			return true;
+		}
+
+		/** Counts a triangle left out for covering no pixel center, with its rows inside the screen (see rowsIfSmall()) */
+		private void skipSmall(int rows) {
+			nbSmall++;
+			if (rows > 0) nbSmallWithLines++;
+			nbt_in++; // It was in the view frustum, and would have been drawn (as nothing)
+		}
+
+		/**
+		 * @return true if the triangles of an Element can be left out when they cover no pixel center: the faces only, filled
+		 *         by the rasterizer, with no edge and no normal drawn over them (those are drawn by other commands, and
+		 *         MONOCHROME always has edges)
+		 */
+		private boolean canRejectSmall() {
+			if (!earlyRejection) return false;
+			RenderingType type = renderContext.getRenderingType();
+			boolean faces = type == RenderingType.FLAT || type == RenderingType.INTERPOLATE || type == RenderingType.UNLIT;
+			return faces && !renderContext.isRenderingLines() && !renderContext.isDisplayNormals();
 		}
 
 
@@ -641,6 +699,7 @@ public class RenderEngine {
 			// only under an ORTHOGRAPHIC projection: its backface test is the only reader, see isBackFace())
 			boolean clipNormals = perspectiveContext.getPerspectiveType() == PerspectiveType.ORTHOGRAPHIC;
 			elementTransform.transformElement(e, true, clipNormals);
+			rejectSmall = canRejectSmall();
 				
 			// The neighbors of the edges of its triangles, if only the sharp edges are to be drawn (see addEdges())
 			edgeTopology = sharpEdgesOnly() && e.getNbTriangles() > 0 ? edgeTopology(e) : null;
@@ -693,6 +752,16 @@ public class RenderEngine {
 			// If triangle is totally or partially in the View Frustum
 			// Then renderContext its fragments in the GUIView
 			if (t.isInViewFrustum()) { // Render triangle
+
+				// Covers no pixel center: left out now, before its normal, its Material and its command (unless back face
+				// culling comes first, to count the back faces as before)
+				if (rejectSmall && !backfaceCulling) {
+					int rows = rowsIfSmall(t);
+					if (rows >= 0) {
+						skipSmall(rows);
+						return;
+					}
+				}
 			
 				// If triangle normal then transform triangle normal
 				if (renderContext.getRenderingType() != RenderingType.INTERPOLATE || t.isTriangleNormal() || backfaceCulling) {
@@ -715,6 +784,8 @@ public class RenderEngine {
 						// Count Triangles stats (out view frustum)
 						nbt_bf++;
 						nbt_out++;
+
+					} else if (rejectSmall && backfaceCulling && skipsSmall(t)) { // Facing the eye, but covers no pixel center
 
 					} else { // Generic case
 
@@ -1039,7 +1110,7 @@ public class RenderEngine {
 					? Math.min(p1.getW(), Math.min(p2.getW(), p3.getW()))
 					: Math.min(p1.getZ(), Math.min(p2.getZ(), p3.getZ()));
 		}
-		drawList.sortByDepth();
+		drawList.sortByDepth(getBandRasterizer() != null); // The processors share the sort when they share the rasterization
 	}
 
 	/**
@@ -1288,8 +1359,16 @@ public class RenderEngine {
 		}
 	}
 	
+	/**
+	 * Switches off the early rejection of the triangles that cover no pixel center (on by default: the images and the
+	 * statistics are the same either way, only the time changes). For the tests that compare the two.
+	 */
+	void setEarlyRejection(boolean on) {
+		this.earlyRejection = on;
+	}
+
 	public String renderStats() {		
-		return "Render Engine - Processed: elements: "+nbe+", triangles: "+nbt+". Triangles: displayed: "+nbt_in+", not displayed: "+nbt_out+", backfacing: "+nbt_bf+"\n"+stats.toString();
+		return "Render Engine - Processed: elements: "+nbe+", triangles: "+nbt+". Triangles: displayed: "+nbt_in+" (left out as covering no pixel center: "+nbt_small+"), not displayed: "+nbt_out+", backfacing: "+nbt_bf+"\n"+stats.toString();
 
 	}
 
