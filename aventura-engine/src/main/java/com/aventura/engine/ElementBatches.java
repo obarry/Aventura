@@ -40,7 +40,11 @@ import com.aventura.model.world.Element;
  * lists appended in the order of the batches, they give the same DrawList as one thread. The geometry of an Element
  * writes only into the Element (the positions of its vertices, its triangles): two batches share nothing they write.
  *
- * An Element alone is not cut: the largest Element of the World is the smallest work a thread can be given.
+ * An Element alone is cut only if asked (cut() with a number of triangles per range): a big Element, a scan, a model
+ * file with a million triangles, is then given to the threads as a succession of ranges of its triangles, each one a
+ * batch (a range batch). The vertices of such an Element must be projected before its ranges are prepared (they
+ * read the projected positions of vertices of other ranges): the RenderEngine does it first, by ranges of vertices
+ * (rangedElements()). Without that cut, the largest Element of the World is the smallest work a thread can be given.
  *
  * Each batch also carries what its first Element inherits from its parent Elements (a color, an emission...), of
  * type T, worked out on the way down the tree by an Inheritance.
@@ -68,15 +72,41 @@ public final class ElementBatches<T> {
 		public final Element element;
 		public final T inherited;
 		public final boolean withSubElements;
+		/** The triangles of the Element prepared by this batch: from firstTriangle (inclusive) to endTriangle (exclusive), if isRange() */
+		public final int firstTriangle, endTriangle;
+		private final boolean range;
 
 		private Batch(Element element, T inherited, boolean withSubElements) {
+			this(element, inherited, withSubElements, false, 0, 0);
+		}
+
+		private Batch(Element element, T inherited, boolean withSubElements, boolean range, int firstTriangle, int endTriangle) {
 			this.element = element;
 			this.inherited = inherited;
 			this.withSubElements = withSubElements;
+			this.range = range;
+			this.firstTriangle = firstTriangle;
+			this.endTriangle = endTriangle;
+		}
+
+		/**
+		 * @return true if this batch is a range of the triangles of its Element (an Element cut by cut(), alone, without its
+		 *         sub-Elements) and not the whole Element; the vertices of the Element are then projected beforehand
+		 */
+		public boolean isRange() {
+			return range;
+		}
+
+		/** @return true for the first range of an Element: the one that counts the Element in the statistics */
+		public boolean isFirstRange() {
+			return range && firstTriangle == 0;
 		}
 	}
 
 	private final ArrayList<Batch<T>> batches = new ArrayList<Batch<T>>();
+	// The Elements cut into ranges of triangles, in the order of the batches
+	private final ArrayList<Element> rangedElements = new ArrayList<Element>();
+	private int rangeTriangles = 0;
 
 	/**
 	 * Cuts the Elements into batches, replacing the former ones: the more threads, the smaller the batches, but never
@@ -88,7 +118,21 @@ public final class ElementBatches<T> {
 	 * @param inheritance what an Element passes down to its sub-Elements (may be null if T is Void)
 	 */
 	public void cut(List<Element> elements, T inherited, int threads, Inheritance<T> inheritance) {
+		cut(elements, inherited, threads, inheritance, 0);
+	}
+
+	/**
+	 * Same as cut(), and an Element that stays alone with more than rangeTriangles triangles is cut into ranges of
+	 * rangeTriangles triangles, one batch each (see isRange()), in the order of its triangles. The ranges of an Element
+	 * are followed by the batches of its sub-Elements, so the order of the batches is still the one of a geometry stage
+	 * in one thread.
+	 *
+	 * @param rangeTriangles the number of triangles of a range, or 0 (or less) to never cut an Element alone
+	 */
+	public void cut(List<Element> elements, T inherited, int threads, Inheritance<T> inheritance, int rangeTriangles) {
 		batches.clear();
+		rangedElements.clear();
+		this.rangeTriangles = Math.max(0, rangeTriangles);
 		int total = 0;
 		for (int i = 0; i < elements.size(); i++) {
 			total += countTriangles(elements.get(i));
@@ -105,7 +149,15 @@ public final class ElementBatches<T> {
 			batches.add(new Batch<T>(e, inherited, true));
 			return;
 		}
-		batches.add(new Batch<T>(e, inherited, false));
+		int nbTriangles = e.getNbTriangles();
+		if (rangeTriangles > 0 && nbTriangles > rangeTriangles) {
+			rangedElements.add(e);
+			for (int first = 0; first < nbTriangles; first += rangeTriangles) {
+				batches.add(new Batch<T>(e, inherited, false, true, first, Math.min(nbTriangles, first + rangeTriangles)));
+			}
+		} else {
+			batches.add(new Batch<T>(e, inherited, false));
+		}
 		if (e.isLeaf()) return;
 		T passedDown = inheritance != null ? inheritance.inherit(inherited, e) : null;
 		for (int i = 0; i < e.getSubElements().size(); i++) {
@@ -134,8 +186,14 @@ public final class ElementBatches<T> {
 		return batches.get(i);
 	}
 
+	/** @return the Elements cut into ranges of triangles by the last cut() (see Batch.isRange()), in the order of the batches */
+	public List<Element> rangedElements() {
+		return rangedElements;
+	}
+
 	/** Forgets the batches (and their Elements) */
 	public void clear() {
 		batches.clear();
+		rangedElements.clear();
 	}
 }

@@ -137,12 +137,18 @@ public class RenderContext {
 	// Number of threads of the rasterization, RENDER_THREADS_AUTO = one per processor (see setRenderThreads())
 	private int renderThreads = RENDER_THREADS_AUTO;
 	
+	// Number of triangles of the ranges a big Element is cut into for the geometry stage, 0 = never cut (see setGeometryRangeTriangles())
+	private int geometryRangeTriangles = DEFAULT_GEOMETRY_RANGE_TRIANGLES;
+
 	// Immutable flag, set on the presets below
 	private boolean frozen = false;
 
 	
 	/** Value of setRenderThreads() meaning one rasterization thread per processor of the computer (the default) */
 	public static final int RENDER_THREADS_AUTO = 0;
+
+	/** Default of setGeometryRangeTriangles(): an Element alone with more triangles is cut into ranges of this size */
+	public static final int DEFAULT_GEOMETRY_RANGE_TRIANGLES = 10000;
 	
 	// Default (immutable) RenderContexts to be used for easy display -- duplicate them to customize
 	public static final RenderContext RENDER_STANDARD_FLAT = new RenderContext(RenderingType.FLAT).freeze();
@@ -198,6 +204,7 @@ public class RenderContext {
 		this.lightVectorsColor = r.lightVectorsColor;
 		this.monochromeColor = r.monochromeColor;
 		this.renderThreads = r.renderThreads;
+		this.geometryRangeTriangles = r.geometryRangeTriangles;
 	}
 	
 	/**
@@ -564,6 +571,32 @@ public class RenderContext {
 		return renderThreads;
 	}
 	
+	/**
+	 * Size of the ranges of triangles a big Element is cut into by the geometry stage, when it runs in several threads
+	 * (see setRenderThreads()): an Element alone with more triangles than this is prepared by several threads, each one
+	 * a range of its triangles, instead of one thread for the whole Element (a model file with a million triangles is
+	 * most often a single Element). The image is the same whatever the value. Smaller ranges balance the load better
+	 * and cost a little more each; 3,000 to 10,000 are fine. It is a setting of the engine, not of the model: the files
+	 * of the models do not save it. Not used with only the sharp edges drawn (setEdgeAngle()), where a triangle reads
+	 * its neighbors.
+	 *
+	 * @param geometryRangeTriangles the number of triangles of a range, or 0 to never cut an Element
+	 *                               (default DEFAULT_GEOMETRY_RANGE_TRIANGLES)
+	 */
+	public RenderContext setGeometryRangeTriangles(int geometryRangeTriangles) {
+		checkNotFrozen();
+		if (geometryRangeTriangles < 0) throw new IllegalArgumentException("Size of the geometry ranges must be positive, or 0 for no cut, got " + geometryRangeTriangles);
+		this.geometryRangeTriangles = geometryRangeTriangles;
+		return this;
+	}
+
+	/**
+	 * @return the number of triangles of the ranges a big Element is cut into (0: never), see setGeometryRangeTriangles()
+	 */
+	public int getGeometryRangeTriangles() {
+		return geometryRangeTriangles;
+	}
+
 	private static String onOff(boolean b) {
 		return b ? "ENABLED" : "DISABLED";
 	}
@@ -585,7 +618,8 @@ public class RenderContext {
 				+ "* Reflections:           " + onOff(reflections) + (reflections ? ", Fresnel " + onOff(fresnel) : "") + "\n"
 				+ "* Light shafts:          " + (lightShafts == null ? "per light" : onOff(lightShafts)) + "\n"
 				+ "* Monochrome color:      " + (monochromeColor == null ? "World background" : monochromeColor) + "\n"
-				+ "* Render threads:        " + (renderThreads == RENDER_THREADS_AUTO ? "one per processor" : renderThreads) + "\n";
+				+ "* Render threads:        " + (renderThreads == RENDER_THREADS_AUTO ? "one per processor" : renderThreads) + "\n"
+				+ "* Geometry ranges:       " + (geometryRangeTriangles == 0 ? "no cut" : geometryRangeTriangles + " triangles") + "\n";
 	}
 
 }

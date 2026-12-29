@@ -27,6 +27,7 @@ package com.aventura.engine;
 
 import java.awt.Color;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 import com.aventura.context.PerspectiveContext;
@@ -152,6 +153,7 @@ public class RenderEngine {
 	// With several threads: the batches of Elements of the frame, the DrawList of each batch, and the GeometryStage of
 	// each thread (see prepareWorld())
 	private final ElementBatches<Inherited> batches = new ElementBatches<Inherited>();
+	private final ArrayList<int[]> projectionTasks = new ArrayList<int[]>(); // Ranges of vertices of the big Elements: Element index, first, end
 	private final ArrayList<DrawList> batchLists = new ArrayList<DrawList>();
 	private final ArrayList<GeometryStage> workerStages = new ArrayList<GeometryStage>();
 	// The threads of the rasterization stage, created at the first frame rendered with more than one thread (see
@@ -455,8 +457,11 @@ public class RenderEngine {
 
 		// The batches (see ElementBatches), each with the color and the surface it inherits
 		int threads = bands.getThreads();
+		// A big Element alone is cut into ranges of triangles, except with only the sharp edges drawn (a triangle reads its neighbors)
+		int rangeTriangles = sharpEdgesOnly() ? 0 : renderContext.getGeometryRangeTriangles();
 		batches.cut(world.getElements(), new Inherited(world.getColor(), SurfaceInheritance.NONE), threads,
-				(fromParents, e) -> new Inherited(e.getColor() != null ? e.getColor() : fromParents.color, fromParents.surface.of(e)));
+				(fromParents, e) -> new Inherited(e.getColor() != null ? e.getColor() : fromParents.color, fromParents.surface.of(e)),
+				rangeTriangles);
 		while (batchLists.size() < batches.size()) batchLists.add(new DrawList());
 		if (workerStages.size() != threads) {
 			workerStages.clear();
@@ -465,13 +470,34 @@ public class RenderEngine {
 			}
 		}
 
-		// Each thread takes the free batches one by one, with its own GeometryStage
 		for (GeometryStage stage : workerStages) stage.resetStats();
+
+		// The vertices of the Elements cut into ranges, projected first by ranges of vertices: a range of triangles reads
+		// the projected positions of vertices that another range may own
+		List<Element> ranged = batches.rangedElements();
+		if (!ranged.isEmpty()) {
+			projectionTasks.clear();
+			for (int i = 0; i < ranged.size(); i++) {
+				for (int first = 0; first < ranged.get(i).getNbVertices(); first += rangeTriangles) {
+					projectionTasks.add(new int[] { i, first, Math.min(ranged.get(i).getNbVertices(), first + rangeTriangles) });
+				}
+			}
+			bands.runEach(projectionTasks.size(), (worker, t) -> {
+				int[] task = projectionTasks.get(t);
+				workerStages.get(worker).projectVertices(ranged.get(task[0]), task[1], task[2]);
+			});
+		}
+
+		// Each thread takes the free batches one by one, with its own GeometryStage
 		bands.runEach(batches.size(), (worker, b) -> {
 			ElementBatches.Batch<Inherited> batch = batches.get(b);
 			GeometryStage stage = workerStages.get(worker);
 			stage.drawList = batchLists.get(b);
-			stage.prepare(batch.element, batch.inherited.color, batch.inherited.surface, batch.withSubElements);
+			if (batch.isRange()) {
+				stage.prepareRange(batch.element, batch.inherited.color, batch.inherited.surface, batch.firstTriangle, batch.endTriangle);
+			} else {
+				stage.prepare(batch.element, batch.inherited.color, batch.inherited.surface, batch.withSubElements);
+			}
 		});
 
 		// The lists, in the order of the batches
@@ -479,6 +505,7 @@ public class RenderEngine {
 			drawList.moveFrom(batchLists.get(b));
 		}
 		batches.clear(); // Releases the Elements
+		projectionTasks.clear();
 		for (GeometryStage stage : workerStages) addStats(stage);
 	}
 
@@ -705,15 +732,7 @@ public class RenderEngine {
 			edgeTopology = sharpEdgesOnly() && e.getNbTriangles() > 0 ? edgeTopology(e) : null;
 
 			// Now all vertices of this Element are "transformed" into Clip coordinates, then process each Triangle
-			for (int j=0; j<e.getTriangles().size(); j++) {
-			
-				// Render triangle 
-				triangleIndex = j;
-				prepare(e.getTriangle(j), col, e.getSpecularExp(), e.getSpecularColor(), e.isClosed(), surface);
-			
-				// Count Triangles stats (total, all triangles whatever in or out view frustum)
-				nbt++;
-			}
+			prepareTriangles(e, col, surface, 0, e.getNbTriangles());
 	
 			// Do this recursively for all SubElements
 			if (!withSubElements) return;
@@ -727,6 +746,50 @@ public class RenderEngine {
 			} else { // Leaf
 				if (Tracer.info) Tracer.traceInfo(this.getClass(), "Element #"+e.getName()+" has no sub elements.");			
 			}
+		}
+
+		/** Prepares the triangles of e from first (inclusive) to end (exclusive), whose vertices are already transformed */
+		private void prepareTriangles(Element e, Color col, SurfaceInheritance surface, int first, int end) {
+			for (int j = first; j < end; j++) {
+
+				// Render triangle 
+				triangleIndex = j;
+				prepare(e.getTriangle(j), col, e.getSpecularExp(), e.getSpecularColor(), e.isClosed(), surface);
+
+				// Count Triangles stats (total, all triangles whatever in or out view frustum)
+				nbt++;
+			}
+		}
+
+		/**
+		 * Transforms the vertices of e from first (inclusive) to end (exclusive), as prepare(Element...) does for all of
+		 * them: the first step of an Element cut into ranges of triangles (see ElementBatches), which has to be done, for all
+		 * the vertices of the Element, before any of its ranges is prepared.
+		 * @since Dec 2026
+		 */
+		private void projectVertices(Element e, int first, int end) {
+			elementTransform.setModel(e.getTransformation(), true);
+			boolean clipNormals = perspectiveContext.getPerspectiveType() == PerspectiveType.ORTHOGRAPHIC;
+			for (int i = first; i < end; i++) {
+				elementTransform.transformVertex(e.getVertex(i), true, clipNormals);
+			}
+		}
+
+		/**
+		 * Geometry stage of a range of the triangles of an Element alone, whose vertices are already transformed
+		 * (projectVertices()); the sub-Elements are other batches. The first range counts the Element in the statistics.
+		 * Gives the same commands as prepare(Element...) for these triangles.
+		 *
+		 * @since Dec 2026
+		 */
+		private void prepareRange(Element e, Color c, SurfaceInheritance inherited, int first, int end) {
+			if (first == 0) nbe++;
+			Color col = e.getColor() != null ? e.getColor() : c;
+			SurfaceInheritance surface = inherited.of(e);
+			elementTransform.setModel(e.getTransformation(), true); // For the normals of the triangles
+			rejectSmall = canRejectSmall();
+			edgeTopology = null; // No cut with only the sharp edges drawn
+			prepareTriangles(e, col, surface, first, end);
 		}
 
 		/**
