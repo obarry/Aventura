@@ -11,6 +11,7 @@ show the orders of magnitude and the shape of the curves, not the times of a lap
 ## Contents
 
 1. [The problem](#1-the-problem)
+   - [1b. Before decimation: what the engine keeps on one thread](#1b-before-decimation-what-the-engine-keeps-on-one-thread)
 2. [What the prototype measured](#2-what-the-prototype-measured)
 3. [The algorithms](#3-the-algorithms)
 4. [What is specific to the Aventura model](#4-what-is-specific-to-the-aventura-model)
@@ -49,9 +50,150 @@ The monkey is 18 times the largest demo. The cost of an image is linear in the n
 | 12,000 | about 0.03 s | 30 per second |
 
 The image is slow because of the *triangles* more than of the pixels (the profile of the monkey shows the time in the projection, the sort and the binning; a smaller window would help little).
-Two ways to act: make a triangle cheaper (engine work: parallel sort and binning, see the performance audit), or
-**send fewer triangles**, which is this study. The two add up. The second is the only one that also helps the
-memory, the shadow pass and the loading.
+Two ways to act: make a triangle cheaper (engine work, measured in [1b](#1b-before-decimation-what-the-engine-keeps-on-one-thread)),
+or **send fewer triangles**, which is the rest of this study. The two add up (end of 1b). The second is the only one
+that also helps the memory and the loading.
+
+### 1b. Before decimation: what the engine keeps on one thread
+
+Is the processing of the triangles and of the vertices multithreaded enough for such a model? **No**: the threads
+work on *Elements* (the geometry stage, `ElementBatches`) and on *bands of the screen* (the rasterization,
+`BandRasterizer`), and everything in between is sequential. A model that is one Element with a million triangles
+gets almost nothing from the threads. An instrumented copy of the engine, on the monkey (800 × 450, no shadows, the
+two cores of the sandbox, median of 6 images):
+
+| Stage | 1 thread | 2 threads | Who runs it |
+|---|---|---|---|
+| World transform of the vertices (`World.worldProject()`, SETUP) | 10 ms | 10 to 25 ms | the rendering thread |
+| Projection of the vertices | 15 to 35 ms | 10 to 30 ms | one thread (an Element is one batch) |
+| Geometry: culling, normals, one command per triangle | 345 ms | 290 ms | one thread (idem: "an Element alone is not cut") |
+| Depth key of each command | 58 ms | 49 ms | the rendering thread |
+| **Sort of the commands** (`ArrayList.sort` on 1,000,000 objects) | **340 ms** | **300 ms** | the rendering thread |
+| **Binning** of the commands into the bands | | **270 ms** | the rendering thread |
+| Rasterization | about 380 ms | **215 ms** | **all the threads** |
+| Statistics of each face (sum over the threads) | | 66 ms | the rendering thread |
+| **Image** | **1,154 ms** | **1,303 ms** | |
+
+About **77% of the image stays on one thread**, and the second thread **makes the image slower** (1,303 ms against
+1,154 ms): the binning and the statistics, 335 ms, are the price of the bands, and the 165 ms they save in the
+rasterization do not pay for them. Only on a scene of many Elements and few triangles per pixel do the threads win.
+
+The prototypes below were written in the instrumented copy (about 80 lines, not in the repository). **All of them give
+exactly the same image** (same checksum of the pixels, for the monkey and for the `UrbanScape` and `GearboxShowcase`
+frames of `PerfBench`):
+
+| Change | Image, 1 thread | Image, 2 threads |
+|---|---|---|
+| none | 1,154 ms | 1,303 ms |
+| the sort on primitive keys (depth bits, then index: the same stable order) | 971 ms | |
+| **the early rejection of the triangles that cover no pixel center** (audit R4, done in the rasterizer, moved to the geometry stage, before the normals, the material and the command) | **304 ms** | |
+| the two, with `Arrays.parallelSort` | 301 ms | 320 ms |
+| with shadows: none, then the two changes | 1,180 ms, then 504 ms | 484 ms |
+| with shadows, the shadow map kept between two images (`setStaticShadowCasters(true)`) | 332 ms | 301 ms |
+
+- **The early rejection is the big one** (3.8 times): of the million triangles, about three quarters cover no pixel
+  center, and each used to pay for a normal, a `Material`, a command, a depth key, a sort and a bin before the
+  rasterizer found out. The test is the one of `TriangleRasterizer.rasterize()`, with the same bounds. It must not
+  apply to the edges, the normals, the `LINE` and `MONOCHROME` renderings, nor to a triangle cut by the near plane.
+  On the demos it is **neutral** (`UrbanScape`, `GearboxShowcase`: same images, times within the noise of the
+  machine): their triangles are not that small. It changes one statistic (the rows counted for such a triangle, see
+  `RasterizerStats`), which needs a counter of its own.
+- **The sort of the commands** is a quarter of the image before the rejection, and still 15 to 40 ms after it. Sorting
+  the keys as `long` (the depth as ordered bits, the index in the low bits, so that the order is exactly the one of the
+  stable `ArrayList.sort`) is 3.6 times faster and keeps the images identical.
+- **The shadow pass (210 to 220 ms) is the largest part left**, and it does not use the threads either (one
+  Element). It has the same two remedies (a triangle without a texel center is not drawn into the map, the Element cut
+  into ranges of triangles). For a model that does not move, the **shadow map can be kept** from one image to the
+  next, which the `SceneViewer` does not declare yet (`setStaticShadowCasters(true)` on its lights): the shadow phase
+  goes from about 210 ms to 5 ms while only the camera moves. The scenes of the `SceneViewer` are snapshots that do not move (to check scene by scene).
+- **What would make the threads useful for one big Element**, in this order of value: the bins and the statistics
+  built by the band threads themselves (each band thread scans the first and last band of each command, no shared
+  list); the vertices projected by ranges of vertices (`worldProject()` and the projection); the geometry stage of an
+  Element cut into **ranges of triangles** (each range into its own `DrawList`, the lists appended in the order of the
+  ranges: the same order, so the same image). They are not measured (the sandbox has two cores): by Amdahl, after the
+  rejection the sequential part is still about 70% of the 320 ms, so on a machine with eight cores they decide the
+  rest of the gain.
+
+| # | Proposal | Effort | Gain on the monkey |
+|---|---|---|---|
+| E1 | Early rejection of the triangles without a pixel center, in the geometry stage | S | 1,154 to 304 ms |
+| E2 | Sort of the commands on primitive keys (stable), `parallelSort` | S | 340 to 90 ms, then 15 ms after E1 |
+| E3 | `SceneViewer`: shadow map kept (`setStaticShadowCasters(true)`), a model file never moves | XS | shadows 210 to 5 ms |
+| E4 | The same rejection in the shadow pass; the shadow pass in bands of triangles | M | the 210 ms left |
+| E5 | Bins and statistics built by the band threads; vertices projected by ranges | M | the 70 to 100 ms of sequential code left |
+| E6 | The geometry stage cuts a big Element into ranges of triangles (`ElementBatches`), see below | M | 110 to 82 ms after E1 on two cores; more with more cores |
+| E7 | Fewer objects born per image (the projected positions and normals updated in place, a `Material` shared by the triangles of a flat color), or `-XX:+UseParallelGC` for the `SceneViewer` | S to M | see below: the collector costs 60 to 160 ms per image on this model |
+
+**Cutting an Element into ranges of triangles (E6), prototyped.** The cut is a cap on the size of a batch
+(`ElementBatches.chunk`, 0 for the present behavior, a value such as 10,000 triangles in a `RenderContext` setting that
+the model files do not save): an Element alone with more triangles than the cap becomes several batches, each a range
+of its triangles, into its own `DrawList`; the lists are appended in the order of the ranges, so the commands come in
+the order of one thread. What it needs:
+
+- the vertices of the Element projected **first**, by ranges of vertices (a second parallel step, with a barrier):
+  every range of triangles reads vertices of the whole Element (the frustum test, the normals);
+- a geometry stage in two methods, `projectVertices(e, from, end)` and `prepareRange(e, ..., from, end)`; each range calls
+  `setModel()` again on the `ElementTransform` of its thread (a matrix product and an inverse, negligible), and only
+  the first range counts the Element in the statistics;
+- the same cut in the shadow pass (`ShadowingLight.prepareShadowMapElements()` uses the same batches and has its own
+  copy of the geometry code), not done in the prototype;
+- **no cut when only the sharp edges are drawn** (`RenderContext.setEdgeAngle()`): a triangle then reads the normals
+  of its neighbors, which another range may be computing at the same moment;
+- nothing else is shared: a triangle writes only itself, the mipmaps are built under a lock
+  (`SurfaceMap.buildMipmaps()` is `synchronized`), each thread has its own `ElementTransform` and counters.
+
+The images are **identical** (same checksum) for ranges of 1,000, 5,000, 10,000 and 50,000 triangles, with 2 and 3
+threads. The gain on two cores is small: after E1 the geometry stage goes from 110 to 82 ms and the image from 314 to
+254 ms; before E1 the measure is hidden by the collector (next point). It does not touch the sort, the binning or the
+statistics, which are larger: **the cut is necessary for many cores, and not sufficient** without E1, E2 and E5.
+
+**Against one thread** (geometry stage of the monkey, no shadows, `-XX:+UseParallelGC` so that the collector does not
+hide the rest, two cores, medians of 6 images):
+
+| Geometry stage | Without E1 (1,000,000 commands) | With E1 (about 250,000 commands) |
+|---|---|---|
+| 1 thread | 119 to 125 ms | 86 ms |
+| 2 threads, as today (one batch) | **173 ms** (slower than one thread) | 86 ms |
+| 2 threads, ranges of 10,000 triangles | 127 to 131 ms | 72 ms |
+| 2 threads, ranges of 3,000 triangles | | 58 ms |
+
+- **Today the second thread brings nothing to a big Element, and without E1 it costs**: the triangles are prepared by one
+  thread, then the commands of the batch list are moved one by one into the list of the frame (`DrawList.moveFrom()`,
+  45 ms for 1,000,000 commands, on the rendering thread), which one thread does not do.
+- With ranges the loop on the triangles goes from 118 to 80 ms (1.5 times) without E1, from 79 to 43 ms (1.8 times)
+  with E1 and ranges of 3,000 triangles: smaller ranges balance better once many triangles are rejected, since the
+  work per range is then uneven. Up to a few thousand triangles per range the cost of the cut is not visible, so the
+  cap can be low; 3,000 to 5,000 is a good default to try.
+- **The merge of the lists must be rebuilt with the cut**, or it eats the gain (45 ms against 38 ms gained, without E1):
+  the lists of the batches stay where they are, and the sort (E2, which needs a flat array of the commands anyway) takes
+  their references by ranges, in parallel, with no exchange of commands.
+- What to expect on N cores: the loop on the triangles divides by about 0.7 to 0.9 N (the efficiency measured on two cores,
+  limited by the allocations), the projection of the vertices by N, the merge no longer counts. For the monkey with E1,
+  the geometry stage would go from 86 ms to about 40 ms on four cores and 25 ms on eight: an estimate, not a
+  measure. The gain on the image is the geometry share of it, today a third, then less as E2 and E5 shrink the rest.
+
+**The cut is independent of the decimation.** It changes no model class and no file format, only the geometry stage and
+one setting. It serves every Element that is big and that nobody simplifies: a scan or a CAD part read from a file, a
+landscape made by `Trellis`, and also a mesh already simplified (the monkey at 16% is still one Element of 160,000
+triangles, 20 to 50 ms of geometry in one thread depending on the collector). An Element below the cap is not touched, so the demos are not changed.
+A decimation that returns its regions as several Elements would give the same parallelism, but only for the models
+that were decimated.
+
+**The garbage collector is a large part of this model's image.** With the default collector (G1) the young collections
+last 60 to 160 ms per image on the monkey, and the geometry stage in two threads takes 290 to 385 ms; with
+`-XX:+UseParallelGC` the same image takes about 950 ms instead of 1,300 and its geometry stage 120 to 165 ms.
+The million `Triangle` and the half million `Vertex` live for the whole session, and every image gives each of them
+new objects (projected position, normals, a `Material` per triangle): old objects pointing to young ones are what G1
+pays for. Two remedies, to measure on a machine with more cores before choosing: the option of the JVM in the launch
+configuration of the `SceneViewer` (no code), and fewer objects born per image (E7). These figures are those of the
+sandbox, with two cores.
+
+**It adds up with decimation.** With E1 and the parallel sort, the monkey takes 233 ms without shadows and 540 ms with
+them (the shadow pass not improved); simplified to 16% of its triangles, 98 and 164 ms; to 4.5%, 22 and 51 ms.
+Decimation stays worth doing: the cost of an image is still linear in the triangles, and the load and the memory only
+follow it. But the engine is the first thing to fix: it is where three quarters of the time of this model is wasted, whatever
+its size. It also helps every scan or CAD model read from a file in the future, and E1 and E2 are small enough to be one
+commit each.
 
 ## 2. What the prototype measured
 
