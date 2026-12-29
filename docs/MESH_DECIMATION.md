@@ -121,7 +121,7 @@ frames of `PerfBench`):
 | E3 | `SceneViewer`: shadow map kept (`setStaticShadowCasters(true)`), a model file never moves (**done**) | XS | shadows 210 to 5 ms |
 | E4 | The same rejection in the shadow pass; the shadow pass in bands of triangles | M | the 210 ms left |
 | E5 | Bins and statistics built by the band threads; vertices projected by ranges | M | the 70 to 100 ms of sequential code left |
-| E6 | The geometry stage cuts a big Element into ranges of triangles (`ElementBatches`), see below | M | 110 to 82 ms after E1 on two cores; more with more cores |
+| E6 | The geometry stage cuts a big Element into ranges of triangles (`ElementBatches`), see below (**done**, main pass) | M | 321 to 267 ms on two cores; more with more cores |
 | E7 | Fewer objects born per image (the projected positions and normals updated in place, a `Material` shared by the triangles of a flat color), or `-XX:+UseParallelGC` for the `SceneViewer` | S to M | see below: the collector costs 60 to 160 ms per image on this model |
 
 **E1, E2 and E3 are in the engine.** The monkey (1,007,616 triangles, one Element, 800 x 450, two cores) goes from
@@ -129,7 +129,7 @@ frames of `PerfBench`):
 531 ms on two); the images are identical pixel for pixel (same checksum), and so are the statistics, which also report
 the number of triangles left out for covering no pixel center. The scenes of the demos (few, large triangles) are not
 changed (gearbox 230 ms, shadows with a 3 x 3 filter 59 to 66 ms, before and after). With E3 the shadow pass of a
-`SceneViewer` scene is drawn once. What is left is E4 to E7.
+`SceneViewer` scene is drawn once. **E6 is in the engine too, for the main pass**: `RenderContext.setGeometryRangeTriangles()` (10,000 triangles by default, 0 for no cut; not saved by the model files) cuts an Element alone into ranges, after its vertices have been projected by ranges of vertices, and the lists are appended in the order of the ranges. The images and the statistics are the same for ranges of 500, 3,000 and 10,000 triangles with two and three threads (same checksum on the monkey). On the monkey without shadows, two threads go from 321 to 267 ms (268 to 224 ms with the parallel collector), where one thread takes 271 ms: the second thread no longer costs, but it does not pay much yet, as the sort, the binning and the statistics (E5) and the shadow pass (E4, not cut) are still sequential. What is left is E4, E5 and E7.
 
 **Cutting an Element into ranges of triangles (E6), prototyped.** The cut is a cap on the size of a batch
 (`ElementBatches.chunk`, 0 for the present behavior, a value such as 10,000 triangles in a `RenderContext` setting that
