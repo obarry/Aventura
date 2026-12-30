@@ -64,6 +64,7 @@ import com.aventura.io.Rendering;
 import com.aventura.io.SaveOptions;
 import com.aventura.io.SceneCamera;
 import com.aventura.io.Shot;
+import com.aventura.io.TextureCoordinates;
 import com.aventura.io.json.Av3dFormat;
 import com.aventura.math.vector.Matrix4;
 import com.aventura.math.vector.Vector3;
@@ -123,6 +124,9 @@ import com.aventura.view.SwingView;
  *   (ShadowFilter.PCF_3X3, or HARD when unchecked); it only shows when Shadows is on. Light glow makes the lights visible
  *   (a halo around the Point and Spot lights, hidden by the objects in front of them, a disc and a halo for the sun). Light shafts adds
  *   the light shafts of the sun (checked at the start if the scene's sun has some; it only shows when Light glow is on and the sun is in the field of view).
+ *   Flip the textures upside down turns the texture coordinates of the model shown the other way up (TextureCoordinates.flipV()) and
+ *   shows the textures: for the models whose images are saved the other way up from what their file expects (the leaves of a tree wear its bark); it is a
+ *   change of the model, which a save keeps, and a second use turns it back.
  *   Atmosphere fades the colors with the distance to the camera, towards the color of the air (haze) and in the fogs of the World (the volumes where the air is thick), for the scenes whose World has an Atmosphere; Haze and Fog switch each of these
  *   two branches (Atmosphere.setHaze(), setFog()) when the scene has one. View menu: back to the scene's camera (Ctrl+R), save the image shown (Ctrl+S), and the Statistics of the scene (key I): the size of its geometry
  *   (Elements, triangles, vertices, textures) and the time of each phase of the last image (StatisticsWindow, shared by the demos).
@@ -595,6 +599,8 @@ public class SceneViewer {
 		renderingMenu.add(shadowsItem);
 		renderingMenu.add(softShadowsItem);
 		renderingMenu.add(texturesItem);
+		JMenuItem flipTexturesItem = new JMenuItem("Flip the textures upside down");
+		flipTexturesItem.addActionListener(e -> flipTextures());
 		lightGlowItem = new JCheckBoxMenuItem("Light glow");
 		lightGlowItem.addActionListener(e -> update(s -> s.withLightGlow(lightGlowItem.isSelected())));
 		renderingMenu.add(landmarksItem);
@@ -611,6 +617,8 @@ public class SceneViewer {
 		fogItem = new JCheckBoxMenuItem("Fog");
 		fogItem.addActionListener(e -> update(s -> s.withFog(fogItem.isSelected())));
 		renderingMenu.add(fogItem);
+		renderingMenu.addSeparator();
+		renderingMenu.add(flipTexturesItem);
 		bar.add(renderingMenu);
 
 		JMenu cameraMenu = new JMenu("Camera");
@@ -718,6 +726,18 @@ public class SceneViewer {
 	private void update(UnaryOperator<ViewState> change) {
 		state.updateAndGet(change);
 		requestRender();
+	}
+
+	/**
+	 * Turns the texture coordinates of the model shown upside down (EDT), and shows the textures: for a model whose
+	 * images are the other way up (the leaves of a tree wear its bark). The change is made by the rendering thread, on
+	 * the World itself: the model saved afterwards keeps it, and the same command turns it back.
+	 */
+	private void flipTextures() {
+		renderThread.execute(() -> {
+			if (scene != null) TextureCoordinates.flipV(scene.getWorld());
+		});
+		update(s -> s.withOptions(s.type, s.shadows, true, s.landmarks));
 	}
 
 	/** Schedules a rendering of the latest state, unless one is already scheduled and not started yet */

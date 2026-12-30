@@ -635,7 +635,7 @@ on the `perf-multithreading` branch:
   **E3** the shadow map kept in the `SceneViewer` (`setStaticShadowCasters(true)`); the monkey goes from 1,223 to 292 ms
   per image without shadows, from 1,467 to 529 ms with them (one thread). **E6** (December 2026): a big Element is cut into ranges of triangles in
   the main pass (`RenderContext.setGeometryRangeTriangles()`, 10,000 by default), two threads 321 to 267 ms on the monkey.
-  **E5** (bins, statistics, depths, sort and merge shared by the threads) and **E4** (shadow pass: ranges, merge) done, main pass of the monkey 120 to 87 ms on two threads; objects born per image (E7) tried, not faster; `-XX:+UseParallelGC` advised for the `SceneViewer` with a model of a million triangles (about 20% faster than G1). Details and numbers in
+  **E5** (bins, statistics, depths, sort and merge shared by the threads) and **E4** (shadow pass: ranges, merge) done, main pass of the monkey 120 to 87 ms on two threads; objects born per image (E7) tried, not faster; `-XX:+UseParallelGC` gains 20% on the two-core sandbox but nothing on the development computer (four threads, 76 to 86 ms per image with G1, 88 to 91 ms with it): no JVM option advised. Details and numbers in
   [MESH_DECIMATION.md §1b](MESH_DECIMATION.md#1b-before-decimation-what-the-engine-keeps-on-one-thread).
 - **R1**: hierarchical frustum culling by `Element`, before any new threads.
 - **MT4 / MT5, done (December 2026)**: the geometry stages of the main pass and of the shadow maps in parallel, by
