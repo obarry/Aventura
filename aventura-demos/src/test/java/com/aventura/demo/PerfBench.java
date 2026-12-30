@@ -70,6 +70,17 @@ import com.aventura.view.ImageView;
  *     gearboxstill the gears stopped: the shadow map kept, only the camera moves
  *     gearboxcad   the gears turning, in the CAD rendering: the sharp edges drawn over the shading
  *
+ * and three modes on a model file (.stl, .obj, .av3d, read as the SceneViewer reads it), for a model with a huge number
+ * of triangles: -model <file> is then required, and the camera turns around the model (FLIGHT_STEP at each frame):
+ *
+ *     model        no shadows
+ *     modelshadows the shadows of the lighting of the file (or of the SceneViewer for a mesh file), drawn at each frame
+ *     modelkept    the same, the shadow map kept from one frame to the next, as the SceneViewer does
+ *
+ * Options for them: -range n (RenderContext.setGeometryRangeTriangles(): the size of the ranges a big Element is cut
+ * into, 0 for no cut; default: the one of the engine). The line of each mode also gives the garbage collector time per
+ * frame, and the collector is named above it (-XX:+UseParallelGC changes it).
+ *
  * For each mode it prints the median time of a frame and of each of its phases (FrameTimer), the memory allocated
  * per frame by all the threads, and a checksum of the last image: an optimization that does not change the
  * images must leave every checksum unchanged.
@@ -96,6 +107,13 @@ public class PerfBench {
 	static final String[] MODES = { "noshadow", "hard", "pcf", "kept", "point", "spot", "sunview", "sunglow", "atmosphere", "gearbox",
 			"gearboxstill", "gearboxcad" };
 
+	/** The modes on a model file, not run with no mode given (they need -model) */
+	static final String[] MODEL_MODES = { "model", "modelshadows", "modelkept" };
+
+	// The model file of the model modes (-model) and the size of the geometry ranges (-range, -1 for the default)
+	static java.nio.file.Path modelFile = null;
+	static int geometryRange = -1;
+
 	/** GearboxShowcase between two frames: the time of the helicopter (seconds), the angle of the input shaft (radians) */
 	static final float GEARBOX_STEP = 0.25f, GEARBOX_INPUT_STEP = 0.05f;
 
@@ -109,15 +127,25 @@ public class PerfBench {
 			if (args[i].equals("-frames")) frames = Integer.parseInt(args[++i]);
 			else if (args[i].equals("-warmup")) warmup = Integer.parseInt(args[++i]);
 			else if (args[i].equals("-threads")) renderThreads = Integer.parseInt(args[++i]);
-			else if (Arrays.asList(MODES).contains(args[i])) modes.add(args[i]);
-			else throw new IllegalArgumentException("Unknown argument: " + args[i] + ", modes: " + Arrays.toString(MODES));
+			else if (args[i].equals("-model")) modelFile = java.nio.file.Path.of(args[++i]);
+			else if (args[i].equals("-range")) geometryRange = Integer.parseInt(args[++i]);
+			else if (Arrays.asList(MODES).contains(args[i]) || Arrays.asList(MODEL_MODES).contains(args[i])) modes.add(args[i]);
+			else throw new IllegalArgumentException("Unknown argument: " + args[i] + ", modes: " + Arrays.toString(MODES) + " " + Arrays.toString(MODEL_MODES));
 		}
 		if (modes.isEmpty()) modes.addAll(Arrays.asList(MODES));
+		for (String mode : modes) {
+			if (Arrays.asList(MODEL_MODES).contains(mode) && modelFile == null) throw new IllegalArgumentException("The mode " + mode + " needs a model file: -model <file>");
+		}
 
 		Tracer.stats = false; // One line per frame would disturb the measure
 		System.out.println("Render threads: " + (renderThreads == RenderContext.RENDER_THREADS_AUTO
 				? "one per processor (" + Runtime.getRuntime().availableProcessors() + ")" : renderThreads));
-		System.out.println("Mode          frame ms  (SETUP  SHADOWS  GEOMETRY  MAIN_PASS  OVERLAYS  PRESENT)  MB/frame  checksum");
+		StringBuilder collectors = new StringBuilder();
+		for (java.lang.management.GarbageCollectorMXBean gc : ManagementFactory.getGarbageCollectorMXBeans()) {
+			collectors.append(collectors.length() == 0 ? "" : ", ").append(gc.getName());
+		}
+		System.out.println("Garbage collector: " + collectors);
+		System.out.println("Mode          frame ms  (SETUP  SHADOWS  GEOMETRY  MAIN_PASS  OVERLAYS  PRESENT)  MB/frame  GC ms/frame  checksum");
 		for (String mode : modes) {
 			System.out.println(run(mode, warmup, frames, renderThreads));
 		}
@@ -126,6 +154,7 @@ public class PerfBench {
 	/** Renders warmup + frames images in this mode, and returns the result line */
 	static String run(String mode, int warmup, int frames, int renderThreads) {
 		if (mode.startsWith("gearbox")) return runGearbox(mode, warmup, frames, renderThreads);
+		if (mode.startsWith("model")) return runModel(mode, warmup, frames, renderThreads);
 
 		World world = UrbanScape.createWorld();
 		Lighting lighting = UrbanScape.createLighting();
@@ -203,6 +232,41 @@ public class PerfBench {
 	}
 
 	/**
+	 * The modes on a model file: read as the SceneViewer reads it (a mesh gets its lighting and its camera), the camera
+	 * turning around the point of interest by FLIGHT_STEP at each frame, at the distance and the height of the first one.
+	 */
+	static String runModel(String mode, int warmup, int frames, int renderThreads) {
+		DemoScene scene;
+		try {
+			scene = SceneViewer.fileScene(com.aventura.io.ModelFiles.load(modelFile));
+		} catch (java.io.IOException e) {
+			throw new IllegalArgumentException("Cannot read " + modelFile + ": " + e.getMessage(), e);
+		}
+		System.out.println("Model " + modelFile.getFileName() + ": " + scene.getWorld().getStatistics().getNbTriangles() + " triangles");
+		RenderContext context = new RenderContext(scene.getRenderContext());
+		context.setShadowing(!mode.equals("model"));
+		context.setRenderThreads(renderThreads);
+		if (geometryRange >= 0) context.setGeometryRangeTriangles(geometryRange);
+		if (mode.equals("modelkept") && scene.getLighting().getShadowingLights() != null) {
+			for (ShadowingLight light : scene.getLighting().getShadowingLights()) light.setStaticShadowCasters(true);
+		}
+		PerspectiveContext perspective = scene.getPerspective();
+		Vector4 poi = scene.getPoi(), eye0 = scene.getEye();
+		Camera camera = new Camera(eye0, poi, Vector4.zAxis());
+		ImageView view = new ImageView(perspective);
+		view.setImageReuse(true);
+		RenderEngine engine = new RenderEngine(scene.getWorld(), scene.getLighting(), camera, context, perspective);
+		engine.setView(view);
+		float dx = eye0.getX() - poi.getX(), dy = eye0.getY() - poi.getY();
+		return measure(mode, engine, view, warmup, frames, i -> {
+			double angle = i * FLIGHT_STEP, cos = Math.cos(angle), sin = Math.sin(angle);
+			Vector4 eye = new Vector4((float) (poi.getX() + dx * cos - dy * sin), (float) (poi.getY() + dx * sin + dy * cos), eye0.getZ(), 1);
+			camera.updateCamera(eye, poi, Vector4.zAxis());
+			engine.render();
+		});
+	}
+
+	/**
 	 * Calls the given frame (it moves the scene and renders) warmup + frames times, measures the last frames, and
 	 * returns the result line: the medians of the frame and of its phases, the memory allocated per frame, the checksum
 	 * of the last image.
@@ -213,14 +277,16 @@ public class PerfBench {
 		int nbPhases = FrameTimer.Phase.values().length;
 		float[] frameMillis = new float[frames];
 		float[][] phaseMillis = new float[nbPhases][frames];
-		long allocated = 0;
+		long allocated = 0, collectionMillis = 0;
 
 		for (int i = 0; i < warmup + frames; i++) {
 			long allocatedBefore = allocatedBytes(threads);
+			long collectedBefore = collectionMillis();
 			frame.accept(i);
 			if (i >= warmup) {
 				int k = i - warmup;
 				allocated += allocatedBytes(threads) - allocatedBefore;
+				collectionMillis += collectionMillis() - collectedBefore;
 				FrameTimer timer = engine.getFrameTimer();
 				frameMillis[k] = timer.getFrameMillis();
 				for (FrameTimer.Phase phase : FrameTimer.Phase.values()) {
@@ -233,9 +299,18 @@ public class PerfBench {
 		for (int p = 0; p < nbPhases; p++) {
 			line.append(String.format(p == 0 ? "%.1f" : " %.1f", median(phaseMillis[p])));
 		}
-		line.append(String.format(")  %8.1f  %d", allocated / (double) frames / (1024 * 1024), checksum(view.getImageView())));
+		line.append(String.format(")  %8.1f  %8.1f  %d", allocated / (double) frames / (1024 * 1024), collectionMillis / (double) frames, checksum(view.getImageView())));
 		engine.close();
 		return line.toString();
+	}
+
+	/** Milliseconds the garbage collectors have taken so far (the pauses, and the work done by the collector threads) */
+	static long collectionMillis() {
+		long total = 0;
+		for (java.lang.management.GarbageCollectorMXBean gc : ManagementFactory.getGarbageCollectorMXBeans()) {
+			if (gc.getCollectionTime() > 0) total += gc.getCollectionTime();
+		}
+		return total;
 	}
 
 	/** Bytes allocated so far by all the threads (the rendering thread and the rasterization threads) */
