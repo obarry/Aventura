@@ -184,6 +184,40 @@ public class TestGeometryRanges {
 	}
 
 	@Test
+	public void testWorldProject_sameWorldPositionsWithThreads() {
+		System.out.println("***** Test RenderEngine : the World positions of the vertices put by several threads are those of World.worldProject() *****");
+		System.setProperty("java.awt.headless", "true");
+		World world = createWorld();
+		RenderContext context = new RenderContext(RenderingType.FLAT);
+		context.setRenderThreads(3);
+		Camera camera = new Camera(new Vector4(0, -7, 1, 1), new Vector4(-0.3f, 0, 0, 1), Vector4.zAxis());
+		Lighting lighting = new Lighting(new DirectionalLight(new Vector3(-1, 0.6f, -0.6f), 0.8f), new AmbientLight(0.2f));
+		PerspectiveContext perspective = new PerspectiveContext(0.8f, 0.45f, 1, 100, PerspectiveType.FRUSTUM, 240);
+		RenderEngine engine = new RenderEngine(world, lighting, camera, context, perspective);
+		engine.setView(new ImageView(perspective));
+		engine.render();
+		engine.close();
+
+		int checked = 0;
+		List<Element> elements = new ArrayList<Element>(world.getElements());
+		for (int i = 0; i < elements.size(); i++) {
+			Element e = elements.get(i);
+			if (!e.isLeaf()) elements.addAll(e.getSubElements());
+			for (int v = 0; v < e.getNbVertices(); v++) {
+				Vector4 expected = e.getTransformation().times(e.getVertex(v).getPos());
+				Vector4 actual = e.getVertex(v).getWorldPos();
+				assertNotNull(actual);
+				assertEquals(expected.getX(), actual.getX(), 0f);
+				assertEquals(expected.getY(), actual.getY(), 0f);
+				assertEquals(expected.getZ(), actual.getZ(), 0f);
+				assertEquals(expected.getW(), actual.getW(), 0f);
+				checked++;
+			}
+		}
+		assertTrue("more vertices than a chunk: " + checked, checked > 2 * BandRasterizer.CHUNK);
+	}
+
+	@Test
 	public void testRenderContext_setting() {
 		System.out.println("***** Test RenderContext : the size of the geometry ranges *****");
 		RenderContext context = new RenderContext(RenderingType.FLAT);

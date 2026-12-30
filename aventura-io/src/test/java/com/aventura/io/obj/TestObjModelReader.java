@@ -372,6 +372,17 @@ public class TestObjModelReader {
 	}
 
 	@Test
+	public void testADoubledBackslashInAMapPathIsOneSeparator() throws IOException {
+		// "map_Kd Texture\\wall.png" (two backslashes), as Blender 2.82 wrote the library of a model found on the web
+		image("Texture/wall.png");
+		write("m.mtl", "newmtl wall.png\nKd 0.8 0.8 0.8\nmap_Kd Texture\\\\wall.png\n");
+		Path file = write("m.obj", "mtllib m.mtl\no tree\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nusemtl wall.png\nf 1/1 2/2 3/3\n");
+		ModelDocument doc = reader.read(file);
+		assertNotNull(doc.getWorld().getElement(0).getTriangle(0).getTexture());
+		assertTrue(doc.getWarnings().toString(), doc.getWarnings().isEmpty());
+	}
+
+	@Test
 	public void testMaterialLibraryWithWindowsPathsAndAnUnreadableColor() throws IOException {
 		image("tex/wall.png");
 		write("m.mtl", "newmtl wall\r\nKd xyz 1 1 1 1\r\nKs 0.2\r\nmap_Kd tex\\wall.png\r\n");
