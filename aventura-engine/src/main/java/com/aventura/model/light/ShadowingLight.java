@@ -27,8 +27,10 @@ package com.aventura.model.light;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 import com.aventura.context.PerspectiveContext;
+import com.aventura.context.RenderContext;
 import com.aventura.engine.BandRasterizer;
 import com.aventura.engine.DepthOnlyConsumer;
 import com.aventura.engine.DrawList;
@@ -147,6 +149,70 @@ public abstract class ShadowingLight extends Light {
 	// the face, its direction of propagation (ORTHOGRAPHIC) or its eye (FRUSTUM), in world coordinates
 	private boolean faceFrustum;
 	private float faceX, faceY, faceZ;
+	// The screen of the face and the near plane of its projection (0 if ORTHOGRAPHIC), to leave out the triangles that
+	// cover no texel center (see prepareShadowMapTriangles())
+	private PerspectiveContext facePerspective;
+	private float faceNear;
+	// Leaving them out: null to decide for each face (see rejectsSmallTriangles()), TRUE or FALSE to force it (tests)
+	private Boolean earlyRejection = null;
+	private boolean faceRejects; // The decision for the face being prepared
+	// Triangles left out for covering no texel center, and among them those with a row inside the map, for the face being
+	// prepared: counted as the rasterizer would have counted them (see RasterizerStats.recordSkipped())
+	private final long[] skippedSmall = new long[2];
+	private long[] skippedByThread = new long[0];
+	// Size of the ranges a big Element is cut into when the geometry stage runs in several threads (see
+	// setGeometryRangeTriangles())
+	private int geometryRangeTriangles = RenderContext.DEFAULT_GEOMETRY_RANGE_TRIANGLES;
+
+	/**
+	 * Size of the ranges of triangles a big Element is cut into for the geometry stage of the shadow maps, when it runs in
+	 * several threads: the same as RenderContext.setGeometryRangeTriangles(), which the RenderEngine passes on to its
+	 * lights. 0 to never cut an Element.
+	 * @since Dec 2026
+	 */
+	public void setGeometryRangeTriangles(int geometryRangeTriangles) {
+		this.geometryRangeTriangles = Math.max(0, geometryRangeTriangles);
+	}
+
+	/**
+	 * To compare the images and the statistics with and without the early rejection of the triangles covering no texel center
+	 * (tests): TRUE to always leave them out, FALSE never, null (the default) to leave them out when it pays.
+	 */
+	void setEarlyRejection(Boolean earlyRejection) {
+		this.earlyRejection = earlyRejection;
+	}
+
+	/** @return the triangles left out for covering no texel center when the last face was prepared (tests) */
+	long skippedSmallTriangles() {
+		return skippedSmall[0];
+	}
+
+	/**
+	 * Does the early rejection pay for this face? Testing a triangle costs about as much as the rasterizer's own test, which
+	 * it makes useless for the triangles it leaves out and a loss for the others: it pays when many of them cover no
+	 * texel center, that is when the triangles are not larger than the texels. With fewer than one triangle for two texels
+	 * of the map, nearly all of them are larger (a 2,048 x 2,048 map shows a million triangles of a model one by one), and
+	 * nothing is tested.
+	 */
+	private boolean rejectsSmallTriangles(World world, int halfWidth, int halfHeight) {
+		if (earlyRejection != null) return earlyRejection;
+		long texels = (2L * halfWidth + 1) * (2L * halfHeight + 1);
+		long triangles = 0;
+		for (int i = 0; i < world.getElements().size(); i++) {
+			triangles += countTriangles(world.getElement(i));
+		}
+		return 2 * triangles >= texels;
+	}
+
+	private static long countTriangles(Element e) {
+		long n = e.getNbTriangles();
+		if (!e.isLeaf()) {
+			for (int i = 0; i < e.getSubElements().size(); i++) {
+				n += countTriangles(e.getSubElements().get(i));
+			}
+		}
+		return n;
+	}
 
 	// Anti-acne depth bias, expressed as a WORLD-space distance (a physically meaningful depth
 	// tolerance, independent of how tight or loose this light's box happens to be) rather than a
@@ -456,6 +522,10 @@ public abstract class ShadowingLight extends Light {
 		// Geometry stage: for each element of the world, list the triangles to rasterize. The faces turned away from the
 		// light are told by the direction the light propagates in (ORTHOGRAPHIC) or by the position of the light (FRUSTUM)
 		faceFrustum = frustum;
+		facePerspective = perspectiveCtx;
+		faceNear = frustum ? lightPerspective.getNear() : 0f;
+		faceRejects = rejectsSmallTriangles(world, halfWidth, halfHeight);
+		skippedSmall[0] = skippedSmall[1] = 0;
 		Vector4 lightVector = frustum ? camera.getEye() : camera.getForward();
 		faceX = lightVector.getX();
 		faceY = lightVector.getY();
@@ -468,6 +538,8 @@ public abstract class ShadowingLight extends Light {
 				prepareShadowMapElement(e, elementTransform); // First model Matrix is the IDENTITY Matrix (to allow recursive calls)
 			}
 		}
+
+		shadowMapStats.recordSkipped((int) skippedSmall[0], (int) skippedSmall[1]); // Counted as the rasterizer would have counted them
 
 		// Rasterization stage
 		float near = frustum ? perspectiveCtx.getPerspective().getNear() : 0f;
@@ -553,7 +625,7 @@ public abstract class ShadowingLight extends Light {
 	 */
 	private void prepareShadowMapElements(World world, ViewProjection viewProjection, BandRasterizer bands) {
 		int threads = bands.getThreads();
-		batches.cut(world.getElements(), null, threads, null);
+		batches.cut(world.getElements(), null, threads, null, geometryRangeTriangles);
 		while (batchLists.size() < batches.size()) batchLists.add(new DrawList());
 		ElementTransform[] transforms = new ElementTransform[threads];
 		for (int i = 0; i < threads; i++) {
@@ -561,17 +633,49 @@ public abstract class ShadowingLight extends Light {
 		}
 		if (culledByThread.length != threads) culledByThread = new long[threads];
 		Arrays.fill(culledByThread, 0);
+		if (skippedByThread.length != 2 * threads) skippedByThread = new long[2 * threads];
+		Arrays.fill(skippedByThread, 0);
+
+		// The vertices of the Elements cut into ranges of triangles, projected first by ranges of vertices: a range of
+		// triangles reads the projected positions of vertices that another range may own (see RenderEngine.prepareWorld())
+		List<Element> ranged = batches.rangedElements();
+		if (!ranged.isEmpty()) {
+			int range = geometryRangeTriangles;
+			ArrayList<int[]> tasks = new ArrayList<int[]>();
+			for (int i = 0; i < ranged.size(); i++) {
+				for (int first = 0; first < ranged.get(i).getNbVertices(); first += range) {
+					tasks.add(new int[] { i, first, Math.min(ranged.get(i).getNbVertices(), first + range) });
+				}
+			}
+			bands.runEach(tasks.size(), (worker, t) -> {
+				int[] task = tasks.get(t);
+				Element e = ranged.get(task[0]);
+				transforms[worker].setModel(e.getTransformation(), false);
+				for (int v = task[1]; v < task[2]; v++) {
+					transforms[worker].transformVertex(e.getVertex(v), false);
+				}
+			});
+		}
 
 		bands.runEach(batches.size(), (worker, b) -> {
 			ElementBatches.Batch<Void> batch = batches.get(b);
-			culledByThread[worker] += prepareShadowMapElement(batch.element, transforms[worker], batchLists.get(b), batch.withSubElements);
+			long[] skipped = new long[2];
+			if (batch.isRange()) {
+				culledByThread[worker] += prepareShadowMapTriangles(batch.element, batchLists.get(b), batch.firstTriangle, batch.endTriangle, skipped);
+			} else {
+				culledByThread[worker] += prepareShadowMapElement(batch.element, transforms[worker], batchLists.get(b), batch.withSubElements, skipped);
+			}
+			skippedByThread[2 * worker] += skipped[0];
+			skippedByThread[2 * worker + 1] += skipped[1];
 		});
 
-		for (int b = 0; b < batches.size(); b++) {
-			depthList.moveFrom(batchLists.get(b));
-		}
+		depthList.moveFrom(batchLists, batches.size(), bands);
 		batches.clear(); // Releases the Elements
 		for (long culled : culledByThread) culledShadowTriangles += culled;
+		for (int i = 0; i < threads; i++) {
+			skippedSmall[0] += skippedByThread[2 * i];
+			skippedSmall[1] += skippedByThread[2 * i + 1];
+		}
 	}
 
 	/**
@@ -584,7 +688,7 @@ public abstract class ShadowingLight extends Light {
 	 * Element of its triangle (same rule as the main pass, see RenderEngine.prepare()).
 	 */
 	protected void prepareShadowMapElement(Element e, ElementTransform elementTransform) {
-		culledShadowTriangles += prepareShadowMapElement(e, elementTransform, depthList, true);
+		culledShadowTriangles += prepareShadowMapElement(e, elementTransform, depthList, true, skippedSmall);
 	}
 
 	/**
@@ -593,9 +697,7 @@ public abstract class ShadowingLight extends Light {
 	 *
 	 * @return the number of triangles left out as turned away from the light (see setBackFaceCulling())
 	 */
-	private long prepareShadowMapElement(Element e, ElementTransform elementTransform, DrawList list, boolean withSubElements) {
-
-		long culled = 0;
+	private long prepareShadowMapElement(Element e, ElementTransform elementTransform, DrawList list, boolean withSubElements, long[] skipped) {
 
 		// Single call replaces the legacy setModel()+calculateMVPMatrix() pair -- withNormals=false
 		// since shadow map generation never needs normals (matches the legacy behavior, which
@@ -605,29 +707,64 @@ public abstract class ShadowingLight extends Light {
 		// Calculate projection for all vertices of this Element
 		elementTransform.transformElement(e, false); // Calculate prj_pos of each vertex of this Element
 
+		long culled = prepareShadowMapTriangles(e, list, 0, e.getNbTriangles(), skipped);
+
+		// Do a recursive call for SubElements
+		if (withSubElements && !e.isLeaf()) {
+			for (int i=0; i<e.getSubElements().size(); i++) {
+				culled += prepareShadowMapElement(e.getSubElements().get(i), elementTransform, list, true, skipped);
+			}
+		}
+		return culled;
+	}
+
+	/**
+	 * Lists the triangles of e from first (inclusive) to end (exclusive), whose vertices are already projected, that the
+	 * map has to draw: those in the view frustum of the light, but the faces turned away from it (see setBackFaceCulling())
+	 * and the triangles that cover no texel center. Those draw nothing, so they are left out of the list before they pay for
+	 * a command and a place in a band; they are counted as the rasterizer would have counted them (see
+	 * RasterizerStats.recordSkipped(): the images and the counters do not change).
+	 *
+	 * @param skipped receives the number of triangles left out for covering no texel center, and among them how many have a
+	 *                row inside the map
+	 * @return the number of triangles left out as turned away from the light
+	 */
+	private long prepareShadowMapTriangles(Element e, DrawList list, int first, int end, long[] skipped) {
+		long culled = 0;
+
 		// The light in the coordinates of the Element, to tell its faces turned away from it (see facesAwayFromLight())
 		float[] light = backFaceCulling && e.isClosed() ? lightInModel(e.getTransformation()) : null;
 
 		// List each Triangle to rasterize
-		for (int j=0; j<e.getTriangles().size(); j++) {
+		for (int j = first; j < end; j++) {
 			Triangle t = e.getTriangle(j);
 			// Scissor test: only shadow-map triangles at least partially in the View Frustum
 			if (t.isInViewFrustum()) {
 				if (light != null && facesAwayFromLight(t, light)) {
 					culled++;
+				} else if (faceRejects && coversNoTexelCenter(t, skipped)) {
+					// Counted, not listed
 				} else {
 					list.next(DrawList.Kind.DEPTH, t);
 				}
 			}
 		}
-
-		// Do a recursive call for SubElements
-		if (withSubElements && !e.isLeaf()) {
-			for (int i=0; i<e.getSubElements().size(); i++) {
-				culled += prepareShadowMapElement(e.getSubElements().get(i), elementTransform, list, true);
-			}
-		}
 		return culled;
+	}
+
+	/**
+	 * The test of TriangleRasterizer.rowsWithoutPixelCenter() on the map of the face (a triangle that the near plane cuts
+	 * has no meaningful projection: it is left to the rasterizer).
+	 *
+	 * @return true if the triangle covers no texel center, and was counted in skipped
+	 */
+	private boolean coversNoTexelCenter(Triangle t, long[] skipped) {
+		if (faceFrustum && !NearPlaneClipper.isInFront(t.getV1(), t.getV2(), t.getV3(), faceNear)) return false;
+		int rows = TriangleRasterizer.rowsWithoutPixelCenter(t.getV1(), t.getV2(), t.getV3(), facePerspective);
+		if (rows < 0) return false;
+		skipped[0]++;
+		if (rows > 0) skipped[1]++;
+		return true;
 	}
 
 	/**

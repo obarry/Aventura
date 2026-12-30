@@ -359,6 +359,8 @@ public class RenderEngine {
 					// Initiate the Shadowing by calculating the light(s) camera/projection matrix(ces)
 					shadowingLights.get(i).initShadowing(perspectiveContext.getPerspective(), camera, world);
 					
+					shadowingLights.get(i).setGeometryRangeTriangles(renderContext.getGeometryRangeTriangles());
+
 					// Generate the shadow map, by bands of the map if there are several rasterization threads
 					// TODO optimization : build a world2 containing only the Elements that can cast shadows by using bouncing algorithm then generate shadow map for this world2
 					shadowingLights.get(i).generateShadowMap(world, getBandRasterizer()); // need to recurse on each Element
@@ -501,9 +503,7 @@ public class RenderEngine {
 		});
 
 		// The lists, in the order of the batches
-		for (int b = 0; b < batches.size(); b++) {
-			drawList.moveFrom(batchLists.get(b));
-		}
+		drawList.moveFrom(batchLists, batches.size(), bands);
 		batches.clear(); // Releases the Elements
 		projectionTasks.clear();
 		for (GeometryStage stage : workerStages) addStats(stage);
@@ -1164,16 +1164,20 @@ public class RenderEngine {
 	 */
 	private void sortFrontToBack() {
 		boolean frustum = perspectiveContext.getPerspectiveType() == PerspectiveType.FRUSTUM;
-		for (int i = 0; i < drawList.size(); i++) {
-			DrawList.Command command = drawList.get(i);
-			Vector4 p1 = command.triangle.getV1().getProjPos();
-			Vector4 p2 = command.triangle.getV2().getProjPos();
-			Vector4 p3 = command.triangle.getV3().getProjPos();
-			command.depth = frustum
-					? Math.min(p1.getW(), Math.min(p2.getW(), p3.getW()))
-					: Math.min(p1.getZ(), Math.min(p2.getZ(), p3.getZ()));
-		}
-		drawList.sortByDepth(getBandRasterizer() != null); // The processors share the sort when they share the rasterization
+		BandRasterizer bands = getBandRasterizer();
+		// The threads of the rasterization share the depths and the sort (null: the rendering thread alone)
+		BandRasterizer.runChunks(bands, drawList.size(), (chunk, from, end) -> {
+			for (int i = from; i < end; i++) {
+				DrawList.Command command = drawList.get(i);
+				Vector4 p1 = command.triangle.getV1().getProjPos();
+				Vector4 p2 = command.triangle.getV2().getProjPos();
+				Vector4 p3 = command.triangle.getV3().getProjPos();
+				command.depth = frustum
+						? Math.min(p1.getW(), Math.min(p2.getW(), p3.getW()))
+						: Math.min(p1.getZ(), Math.min(p2.getZ(), p3.getZ()));
+			}
+		});
+		drawList.sortByDepth(bands);
 	}
 
 	/**

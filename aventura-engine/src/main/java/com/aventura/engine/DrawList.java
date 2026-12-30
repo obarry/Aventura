@@ -28,6 +28,7 @@ package com.aventura.engine;
 import java.awt.Color;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 import com.aventura.math.vector.Vector3;
 import com.aventura.model.material.Material;
@@ -172,29 +173,50 @@ public class DrawList {
 	 * @since Dec 2026
 	 */
 	public void sortByDepth(boolean parallel) {
+		sortByDepth(null, parallel);
+	}
+
+	/**
+	 * Same as sortByDepth(), with every step of it shared by the threads of a BandRasterizer: the keys, the sort, and the
+	 * reordering of the commands. The order is the same.
+	 *
+	 * @param bands the threads, or null for the calling thread alone
+	 * @since Dec 2026
+	 */
+	public void sortByDepth(BandRasterizer bands) {
+		sortByDepth(bands, bands != null);
+	}
+
+	private void sortByDepth(BandRasterizer bands, boolean parallel) {
 		int n = size;
 		if (n < 2) return;
 		if (sortKeys.length < n) sortKeys = new long[Math.max(n, sortKeys.length + sortKeys.length / 2)];
-		for (int i = 0; i < n; i++) {
-			// The bits of a float, changed so that the ints compare as Float.compare() compares the floats: the negative
-			// floats (sign bit set) come in the reverse order of their bits, -0.0 before 0.0, and NaN last
-			int bits = Float.floatToIntBits(commands.get(i).depth);
-			bits ^= (bits >> 31) & 0x7fffffff;
-			sortKeys[i] = ((long) bits << 32) | i;
-		}
+		if (sorted.length < n) sorted = new Command[Math.max(n, sorted.length + sorted.length / 2)];
+		BandRasterizer.runChunks(bands, n, (chunk, from, end) -> {
+			for (int i = from; i < end; i++) {
+				// The bits of a float, changed so that the ints compare as Float.compare() compares the floats: the negative
+				// floats (sign bit set) come in the reverse order of their bits, -0.0 before 0.0, and NaN last
+				int bits = Float.floatToIntBits(commands.get(i).depth);
+				bits ^= (bits >> 31) & 0x7fffffff;
+				sortKeys[i] = ((long) bits << 32) | i;
+			}
+		});
 		if (parallel) {
 			Arrays.parallelSort(sortKeys, 0, n);
 		} else {
 			Arrays.sort(sortKeys, 0, n);
 		}
-		if (sorted.length < n) sorted = new Command[Math.max(n, sorted.length + sorted.length / 2)];
-		for (int i = 0; i < n; i++) {
-			sorted[i] = commands.get((int) sortKeys[i]); // The low 32 bits: the former index
-		}
-		for (int i = 0; i < n; i++) {
-			commands.set(i, sorted[i]);
-			sorted[i] = null; // Do not keep the commands of this frame alive twice
-		}
+		BandRasterizer.runChunks(bands, n, (chunk, from, end) -> {
+			for (int i = from; i < end; i++) {
+				sorted[i] = commands.get((int) sortKeys[i]); // The low 32 bits: the former index
+			}
+		});
+		BandRasterizer.runChunks(bands, n, (chunk, from, end) -> {
+			for (int i = from; i < end; i++) {
+				commands.set(i, sorted[i]);
+				sorted[i] = null; // Do not keep the commands of this frame alive twice
+			}
+		});
 	}
 
 	// The keys of sortByDepth() and the commands in their new order, kept from one frame to the next
@@ -232,6 +254,50 @@ public class DrawList {
 		other.size = 0;
 		other.lineCommands = 0;
 		other.graphicsCommands = 0;
+	}
+
+	/**
+	 * Moves the commands of several lists to the end of this one, each list after the one before it, and empties them, with the
+	 * threads of a BandRasterizer: the place of each list in this one is known from the sizes of those before it, so the lists
+	 * are moved at the same time. The result is the same as moveFrom() of each list in turn, only faster for a million
+	 * commands (the geometry stage in several threads, see RenderEngine.prepareWorld()).
+	 *
+	 * @param others the lists to move, the first one first
+	 * @param count  the number of lists of others to move (others may be longer)
+	 * @param bands  the threads, or null to move them in the calling thread
+	 * @since Dec 2026
+	 */
+	public void moveFrom(List<DrawList> others, int count, BandRasterizer bands) {
+		int[] offsets = new int[count + 1];
+		offsets[0] = size;
+		for (int i = 0; i < count; i++) {
+			offsets[i + 1] = offsets[i] + others.get(i).size;
+		}
+		int total = offsets[count];
+		while (commands.size() < total) {
+			commands.add(new Command()); // Only while the list grows: the commands are kept from one frame to the next
+		}
+		if (bands == null || count < 2 || total - size < BandRasterizer.CHUNK) {
+			for (int i = 0; i < count; i++) moveInto(others.get(i), offsets[i]);
+		} else {
+			bands.runEach(count, (worker, i) -> moveInto(others.get(i), offsets[i]));
+		}
+		for (int i = 0; i < count; i++) {
+			DrawList other = others.get(i);
+			lineCommands += other.lineCommands;
+			graphicsCommands += other.graphicsCommands;
+			other.size = 0;
+			other.lineCommands = 0;
+			other.graphicsCommands = 0;
+		}
+		size = total;
+	}
+
+	/** Exchanges the commands of other with the free commands of this list from index at on (this list holds enough of them) */
+	private void moveInto(DrawList other, int at) {
+		for (int i = 0; i < other.size; i++) {
+			other.commands.set(i, commands.set(at + i, other.commands.get(i))); // The free command of this list goes to the other
+		}
 	}
 
 	/**
