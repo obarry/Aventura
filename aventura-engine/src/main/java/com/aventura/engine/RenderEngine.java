@@ -153,6 +153,7 @@ public class RenderEngine {
 	// With several threads: the batches of Elements of the frame, the DrawList of each batch, and the GeometryStage of
 	// each thread (see prepareWorld())
 	private final ElementBatches<Inherited> batches = new ElementBatches<Inherited>();
+	private final ArrayList<VertexRange> worldRanges = new ArrayList<VertexRange>(); // The vertices to put in World coordinates, see worldProject()
 	private final ArrayList<int[]> projectionTasks = new ArrayList<int[]>(); // Ranges of vertices of the big Elements: Element index, first, end
 	private final ArrayList<DrawList> batchLists = new ArrayList<DrawList>();
 	private final ArrayList<GeometryStage> workerStages = new ArrayList<GeometryStage>();
@@ -298,7 +299,7 @@ public class RenderEngine {
 		if (lighting != null) lighting.prepareFrame();
 		
 		// Geometry calculation : calculate World coordinates for all vertices of the World
-		world.worldProject(); // To be done before potential Light's cameras calculation (need full world geometry available to calculate bounding boxes etc.)
+		worldProject(); // To be done before potential Light's cameras calculation (need full world geometry available to calculate bounding boxes etc.)
 		
 		// Initialize backbuffer in the GUIView
 		guiView.setBackgroundColor(world.getBackgroundColor());
@@ -423,6 +424,61 @@ public class RenderEngine {
 		return zBuffer;
 	}
 	
+	/**
+	 * World.worldProject() (the position of each vertex in the World), with the threads of the rasterization if there are
+	 * any: the vertices are cut into ranges of BandRasterizer.CHUNK, whatever the Element they belong to, each vertex
+	 * being written by one thread only. The same positions as in one thread, as Element.transform() computes them.
+	 */
+	private void worldProject() {
+		BandRasterizer bands = getBandRasterizer();
+		if (bands == null) {
+			world.worldProject();
+			return;
+		}
+		worldRanges.clear();
+		for (int i = 0; i < world.getElements().size(); i++) {
+			addWorldRanges(world.getElement(i));
+		}
+		if (worldRanges.size() < 2) { // One range: nothing to share
+			worldRanges.clear();
+			world.worldProject();
+			return;
+		}
+		bands.runEach(worldRanges.size(), (worker, r) -> {
+			VertexRange range = worldRanges.get(r);
+			Matrix4 full = range.element.getTransformation();
+			for (int v = range.first; v < range.end; v++) {
+				Vertex vertex = range.element.getVertex(v);
+				vertex.setWorldPos(full.times(vertex.getPos()));
+			}
+		});
+		worldRanges.clear(); // Releases the Elements
+	}
+
+	/** The vertices of e and of its sub-Elements, cut into ranges (see worldProject()) */
+	private void addWorldRanges(Element e) {
+		for (int first = 0; first < e.getNbVertices(); first += BandRasterizer.CHUNK) {
+			worldRanges.add(new VertexRange(e, first, Math.min(e.getNbVertices(), first + BandRasterizer.CHUNK)));
+		}
+		if (!e.isLeaf()) {
+			for (int i = 0; i < e.getSubElements().size(); i++) {
+				addWorldRanges(e.getSubElements().get(i));
+			}
+		}
+	}
+
+	/** A range of the vertices of an Element, from first (inclusive) to end (exclusive) */
+	private static final class VertexRange {
+		final Element element;
+		final int first, end;
+
+		VertexRange(Element element, int first, int end) {
+			this.element = element;
+			this.first = first;
+			this.end = end;
+		}
+	}
+
 	/**
 	 * Geometry stage of a single Element and all its sub-elements recursively: transforms its vertices, culls its
 	 * triangles and adds the remaining ones to the DrawList (they are drawn later, by rasterizeDrawList()).
