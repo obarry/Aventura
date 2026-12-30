@@ -102,10 +102,15 @@ public class BandRasterizer {
 	private int firstRow, endRow, bandHeight, bandCount;
 	private final AtomicInteger nextBand = new AtomicInteger();
 
-	// The bins: for each band, the indexes in the DrawList of the commands that may cross it, in the order of the list
-	// (bin()). Reused from one call to the next, grown when needed.
-	private int[][] bins = new int[0][];
-	private int[] binSizes = new int[0];
+	// The bands each command may cross, from firstBands[i] to lastBands[i] (bin()): empty if firstBands[i] > lastBands[i].
+	// Reused from one call to the next, grown when needed.
+	private int[] firstBands = new int[0];
+	private int[] lastBands = new int[0];
+	// The sums of the statistics of each chunk of commands (see rasterize()), 5 per chunk
+	private long[] chunkSums = new long[0];
+
+	/** The number of commands a thread takes at a time when a list is shared between them (see runChunks()) */
+	static final int CHUNK = 8192;
 
 	/**
 	 * Creates the threads.
@@ -148,23 +153,52 @@ public class BandRasterizer {
 		bandHeight = (rows + workers.size() * BANDS_PER_THREAD - 1) / (workers.size() * BANDS_PER_THREAD);
 		bandCount = (rows + bandHeight - 1) / bandHeight;
 		nextBand.set(0);
-		bin();
+		int count = drawList.size();
+		if (firstBands.length < count) {
+			firstBands = new int[Math.max(count, firstBands.length + firstBands.length / 2)];
+			lastBands = new int[firstBands.length];
+		}
+		runChunks(this, count, (chunk, from, end) -> bin(from, end)); // Each thread bins a chunk of the commands
 
 		// Start all the workers and wait until they have all finished (the end of the frame's rasterization)
 		invokeAll(workers);
 
 		// Statistics: each worker has counted the lines and pixels of each face in its own bands; their sums are
 		// the counts of the face on the whole screen
-		for (int i = 0; i < drawList.size(); i++) {
-			if (!drawList.get(i).kind.isFace()) continue; // An edge: no statistics, as with a single thread
-			int lines = 0, rendered = 0, discarded = 0;
-			for (Worker worker : workers) {
-				lines += worker.lines[i];
-				rendered += worker.renderedPixels[i];
-				discarded += worker.discardedPixels[i];
+		// (summed by the threads, a chunk of the commands each, then added: the sums do not depend on the order)
+		int chunks = (count + CHUNK - 1) / CHUNK;
+		if (chunkSums.length < chunks * 5) chunkSums = new long[chunks * 5];
+		runChunks(this, count, (chunk, from, end) -> {
+			long faces = 0, withLines = 0, withPixels = 0, renderedSum = 0, discardedSum = 0;
+			for (int i = from; i < end; i++) {
+				if (!drawList.get(i).kind.isFace()) continue; // An edge: no statistics, as with a single thread
+				int lines = 0, rendered = 0, discarded = 0;
+				for (Worker worker : workers) {
+					lines += worker.lines[i];
+					rendered += worker.renderedPixels[i];
+					discarded += worker.discardedPixels[i];
+				}
+				faces++;
+				if (lines > 0) withLines++;
+				if (rendered > 0) withPixels++;
+				renderedSum += rendered;
+				discardedSum += discarded;
 			}
-			stats.recordTriangle(lines, rendered, discarded);
+			chunkSums[chunk * 5] = faces;
+			chunkSums[chunk * 5 + 1] = withLines;
+			chunkSums[chunk * 5 + 2] = withPixels;
+			chunkSums[chunk * 5 + 3] = renderedSum;
+			chunkSums[chunk * 5 + 4] = discardedSum;
+		});
+		long faces = 0, withLines = 0, withPixels = 0, renderedSum = 0, discardedSum = 0;
+		for (int c = 0; c < chunks; c++) {
+			faces += chunkSums[c * 5];
+			withLines += chunkSums[c * 5 + 1];
+			withPixels += chunkSums[c * 5 + 2];
+			renderedSum += chunkSums[c * 5 + 3];
+			discardedSum += chunkSums[c * 5 + 4];
 		}
+		stats.recordTriangles((int) faces, (int) withLines, (int) withPixels, renderedSum, discardedSum);
 
 		// Do not keep the objects of this frame alive
 		this.drawList = null;
@@ -173,40 +207,65 @@ public class BandRasterizer {
 	}
 
 	/**
-	 * Sorts the commands of the DrawList into the bands they may cross (the bins): the rows from the lowest to the
+	 * Finds the bands each command from from (inclusive) to end (exclusive) may cross: the rows from the lowest to the
 	 * highest corner of the triangle, on the screen, with a row of margin (a face covers the rows from ceil(lowest) to
 	 * ceil(highest), excluded, an edge rounds its pixels to the nearest row). A command whose corners are not all in
 	 * front of the camera (a face that the near plane cuts, under a frustum projection) has no meaningful projection:
-	 * it goes into every band, as before the binning. The rasterizer of each band still draws only its rows: a margin
-	 * too wide costs a test, never a pixel.
+	 * it goes into every band, as before the binning. A command out of the screen goes into none. The rasterizer of each
+	 * band still draws only its rows: a margin too wide costs a test, never a pixel.
+	 *
+	 * Each command is looked at alone, so the threads each take a chunk of the list (see runChunks()); each band then
+	 * goes through the list and keeps the commands that cross it, in the order of the list.
 	 */
-	private void bin() {
-		if (bins.length < bandCount) {
-			bins = Arrays.copyOf(bins, bandCount);
-			binSizes = Arrays.copyOf(binSizes, bandCount);
-		}
-		Arrays.fill(binSizes, 0, bandCount, 0);
+	private void bin(int from, int end) {
 		int halfHeight = perspectiveCtx.getPixelHalfHeight();
 		boolean frustum = perspectiveCtx.getPerspectiveType() == PerspectiveType.FRUSTUM;
 		float near = frustum ? perspectiveCtx.getPerspective().getNear() : 0;
-		for (int i = 0; i < drawList.size(); i++) {
+		for (int i = from; i < end; i++) {
 			Triangle t = drawList.get(i).triangle;
 			int firstBand = 0, lastBand = bandCount - 1;
 			if (!frustum || NearPlaneClipper.isInFront(t.getV1(), t.getV2(), t.getV3(), near)) {
 				float y1 = yScreen(t.getV1(), halfHeight), y2 = yScreen(t.getV2(), halfHeight), y3 = yScreen(t.getV3(), halfHeight);
 				int first = (int) Math.floor(Math.min(y1, Math.min(y2, y3))) - 1;
-				int end = (int) Math.ceil(Math.max(y1, Math.max(y2, y3))) + 1; // Excluded
-				if (end <= firstRow || first >= endRow) continue; // Out of the screen: in no band
-				firstBand = Math.max(0, (first - firstRow) / bandHeight);
-				lastBand = Math.min(bandCount - 1, (end - 1 - firstRow) / bandHeight);
-			}
-			for (int band = firstBand; band <= lastBand; band++) {
-				if (binSizes[band] == (bins[band] == null ? 0 : bins[band].length)) {
-					bins[band] = bins[band] == null ? new int[256] : Arrays.copyOf(bins[band], bins[band].length * 2);
+				int last = (int) Math.ceil(Math.max(y1, Math.max(y2, y3))) + 1; // Excluded
+				if (last <= firstRow || first >= endRow) { // Out of the screen: in no band
+					firstBand = bandCount;
+					lastBand = -1;
+				} else {
+					firstBand = Math.max(0, (first - firstRow) / bandHeight);
+					lastBand = Math.min(bandCount - 1, (last - 1 - firstRow) / bandHeight);
 				}
-				bins[band][binSizes[band]++] = i;
 			}
+			firstBands[i] = firstBand;
+			lastBands[i] = lastBand;
 		}
+	}
+
+	/** The work on a chunk of a list of commands, see runChunks() */
+	public interface ChunkTask {
+		/** Processes the commands from from (inclusive) to end (exclusive), the chunk-th chunk of the list */
+		void run(int chunk, int from, int end);
+	}
+
+	/**
+	 * Runs a task on a list of count commands cut into chunks of CHUNK, shared by the threads, and returns when all are
+	 * done. A short list, or bands == null, is run in the calling thread, as a single chunk after another. The chunk
+	 * of the list being the same whatever the number of threads, what the task computes does not depend on them.
+	 *
+	 * @param bands the threads, or null to run in the calling thread
+	 * @param count the number of commands
+	 * @param task  the work on one chunk: it must only write what belongs to its commands
+	 * @since Dec 2026
+	 */
+	public static void runChunks(BandRasterizer bands, int count, ChunkTask task) {
+		int chunks = (count + CHUNK - 1) / CHUNK;
+		if (bands == null || chunks <= 1) {
+			for (int c = 0; c < chunks; c++) {
+				task.run(c, c * CHUNK, Math.min(count, (c + 1) * CHUNK));
+			}
+			return;
+		}
+		bands.runEach(chunks, (worker, c) -> task.run(c, c * CHUNK, Math.min(count, (c + 1) * CHUNK)));
 	}
 
 	private static float yScreen(Vertex v, int halfHeight) {
@@ -367,9 +426,8 @@ public class BandRasterizer {
 			while ((band = nextBand.getAndIncrement()) < bandCount) {
 				int bandFirstRow = firstRow + band * bandHeight;
 				rasterizer.setRows(bandFirstRow, Math.min(bandFirstRow + bandHeight, endRow));
-				int[] bin = bins[band];
-				for (int k = 0; k < binSizes[band]; k++) {
-					int i = bin[k]; // The faces of this band only, in the order of the list
+				for (int i = 0; i < size; i++) {
+					if (firstBands[i] > band || lastBands[i] < band) continue; // The faces of this band only, in the order of the list
 					rasterizer.resetStats();
 					renderer.rasterizeFace(drawList.get(i), rasterizer);
 					lines[i] += rasterizer.getRasterizedLines();

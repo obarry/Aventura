@@ -168,6 +168,22 @@ public class TestGeometryRanges {
 	}
 
 	@Test
+	public void testThreads_sameAsOneThread() {
+		System.out.println("***** Test RenderEngine : the bands, the sort and the statistics shared by the threads give what one thread gives *****");
+		for (RenderingType type : new RenderingType[] { RenderingType.FLAT, RenderingType.INTERPOLATE, RenderingType.UNLIT }) {
+			for (boolean lines : new boolean[] { false, true }) {
+				RenderContext one = new RenderContext(type).setRenderingLines(lines);
+				Result alone = render(one, 1, 0, false, true);
+				for (int threads : new int[] { 2, 3, 4 }) {
+					RenderContext several = new RenderContext(type).setRenderingLines(lines);
+					assertSameResult(type + (lines ? " with edges" : "") + ", " + threads + " threads against one", alone,
+							render(several, threads, RenderContext.DEFAULT_GEOMETRY_RANGE_TRIANGLES, false, true));
+				}
+			}
+		}
+	}
+
+	@Test
 	public void testRenderContext_setting() {
 		System.out.println("***** Test RenderContext : the size of the geometry ranges *****");
 		RenderContext context = new RenderContext(RenderingType.FLAT);

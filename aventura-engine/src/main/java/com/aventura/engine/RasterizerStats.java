@@ -101,6 +101,24 @@ public class RasterizerStats {
 	}
 
 	/**
+	 * Records the sum of several triangles at once, as the same number of recordTriangle() calls would (the statistics
+	 * of the faces of a DrawList summed by several threads, see BandRasterizer.rasterize()).
+	 *
+	 * @param triangles    the number of triangles
+	 * @param withLines    how many of them have at least one row inside the screen
+	 * @param withPixels   how many of them have at least one rendered pixel
+	 * @param renderedPixels  their rendered pixels, in all
+	 * @param discardedPixels their discarded pixels, in all
+	 */
+	public void recordTriangles(int triangles, int withLines, int withPixels, long renderedPixels, long discardedPixels) {
+		renderedTriangles += triangles;
+		trianglesWithLines += withLines;
+		trianglesWithPixels += withPixels;
+		totalRenderedPixels += renderedPixels;
+		totalDiscardedPixels += discardedPixels;
+	}
+
+	/**
 	 * Snapshots the running totals and computes what changed since the previous call (or since
 	 * this object was created, for the first call). Call once per frame for the main render pass,
 	 * or once per generateShadowMap(World) call for a shadow pass.
